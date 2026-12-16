@@ -94,6 +94,20 @@ if let k = CommandLine.arguments.firstIndex(of: "--sample"), k + 1 < CommandLine
     ms.type("  And then the stream keeps going, on and on, the way thought does when nobody is watching it closely enough to stop it.")
     let s2 = 300
     ms.moves.append(Move(start: s2, end: s2 + 90, dest: nil))
+    // Carriage moved back: "small" typed over with "SMALL"; "radio" x'd out with backspaces.
+    let L = Layout(ms)
+    let row0 = L.slots[0]
+    for (k, ch) in "SMALL".enumerated() {
+        let pos = Slot(page: row0.page, row: row0.row, col: 29 + k)
+        let (a, dr) = L.anchor(for: pos)
+        ms.overstrikes.append(Overstrike(a: a, dr: dr, col: pos.col, c: String(ch)))
+    }
+    for k in 0..<5 {
+        let pos = Slot(page: row0.page, row: row0.row, col: 35 + k)
+        let (a, dr) = L.anchor(for: pos)
+        ms.overstrikes.append(Overstrike(a: a, dr: dr, col: pos.col, c: "x", x: true))
+    }
+    if CommandLine.arguments.contains("--clean") { print(ms.cleanText()) }
     try! PDFMaker.make(ms, pageNotes: !CommandLine.arguments.contains("--no-notes"), paperTone: true)
         .write(to: URL(fileURLWithPath: CommandLine.arguments[k + 1]))
     exit(0)

@@ -17,10 +17,14 @@ enum Page {
     static func baseline(_ row: Int) -> CGFloat { firstBaseline + CGFloat(row) * lineHeight }
 }
 
-struct Slot: Equatable {
+struct Slot: Equatable, Comparable {
     var page: Int
     var row: Int
     var col: Int
+
+    static func < (a: Slot, b: Slot) -> Bool {
+        (a.page, a.row, a.col) < (b.page, b.row, b.col)
+    }
 }
 
 /// Places every impression on the page grid. Words wrap as a typist would
@@ -75,6 +79,41 @@ struct Layout {
             map[s.page][s.row, default: []].append(i)
         }
         rowMap = map
+    }
+
+    /// A line's position counted from the top of page one.
+    static func lin(_ s: Slot) -> Int { s.page * Page.rows + s.row }
+    static func slot(lin: Int, col: Int) -> Slot { Slot(page: lin / Page.rows, row: lin % Page.rows, col: col) }
+
+    /// The first line the carriage may reach (below the title block).
+    var firstLin: Int { titleRows }
+
+    /// Where an overstrike lands on the current layout.
+    func position(_ o: Overstrike) -> Slot {
+        let base = o.a >= 0 && o.a < slots.count ? Layout.lin(slots[o.a]) : firstLin
+        return Layout.slot(lin: base + o.dr, col: o.col)
+    }
+
+    /// The impression to tie a cell to: the last one at or before it.
+    func anchor(for pos: Slot) -> (a: Int, dr: Int) {
+        var lo = 0, hi = slots.count   // first index with slot > pos
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if slots[mid] <= pos { lo = mid + 1 } else { hi = mid }
+        }
+        let a = lo - 1
+        return a >= 0 ? (a, Layout.lin(pos) - Layout.lin(slots[a])) : (-1, Layout.lin(pos) - firstLin)
+    }
+
+    /// Where the carriage may rest. nil means "back at the end of the text".
+    /// On the last line it may sit past the end: typing there leaves a gap.
+    func normalize(_ c: Slot?) -> Slot? {
+        guard var c else { return nil }
+        let l = Layout.lin(c), el = Layout.lin(end)
+        if l > el || l < firstLin { return nil }
+        c.col = max(0, min(c.col, Page.cols - 1))
+        if l == el && c.col == end.col { return nil }
+        return c
     }
 
     /// Where the caret sits for the boundary before impression `i`.

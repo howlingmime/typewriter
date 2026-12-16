@@ -102,10 +102,12 @@ final class TypescriptDocument: NSDocument, NSWindowDelegate {
             hint?.stringValue = pv.pasteMark == nil
                 ? "Passage circled. Click where it goes, then ⌘V (or ⌘V now to send it to the end). Esc lets it be."
                 : "⌘V to draw the arrow to the marked spot.  Esc clears the mark."
+        } else if pv.carriage != nil {
+            hint?.stringValue = "Carriage moved back: keys print over what's there, backspace x's out. → past the end, End or Esc returns."
         } else if pv.selection != nil {
             hint?.stringValue = "⌘X to circle this passage and move it."
         } else {
-            hint?.stringValue = "Keep typing. Backspace x's out. Select and ⌘X to circle a passage, then ⌘V to place it."
+            hint?.stringValue = "Keep typing. Backspace x's out. Arrows move the carriage. Select and ⌘X to circle, ⌘V to place."
         }
         let words = ms.wordCount
         tally?.stringValue = "\(words) word\(words == 1 ? "" : "s") · p. \(pv.layoutCache.end.page + 1) of \(pv.layoutCache.pageCount)"
@@ -122,6 +124,13 @@ final class TypescriptDocument: NSDocument, NSWindowDelegate {
     func backspace() {
         if ms.strikeLast() { updateChangeCount(.changeDone) } else { NSSound.beep() }
         pageView?.afterTyping()
+    }
+
+    func overstrike(_ c: String, at pos: Slot, x: Bool) {
+        let L = pageView?.layoutCache ?? Layout(ms)
+        let (a, dr) = L.anchor(for: pos)
+        ms.overstrikes.append(Overstrike(a: a, dr: dr, col: pos.col, c: c, x: x))
+        updateChangeCount(.changeDone)
     }
 
     func circle(_ r: Range<Int>) {

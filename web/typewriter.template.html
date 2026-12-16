@@ -122,7 +122,7 @@ function noise(i, salt) {
 }
 
 /* ---------- the manuscript (same file format as the Mac app) ---------- */
-function blank() { return { title: "", draft: 1, created: new Date(), note: null, impressions: [], moves: [] }; }
+function blank() { return { title: "", draft: 1, created: new Date(), note: null, impressions: [], moves: [], overstrikes: [] }; }
 let ms = blank();
 
 function typewriterize(s) {
@@ -140,8 +140,25 @@ function strikeLast() {
 }
 const pendingIndex = () => { for (let k = ms.moves.length - 1; k >= 0; k--) if (ms.moves[k].dest == null) return k; return -1; };
 function liveText(a, b) { return ms.impressions.slice(a, b).filter(im => !im.x).map(im => im.c).join(""); }
+// Struck impressions dropped; letters typed over others replace them (an x
+// over a letter deletes it); placed moves carried to their destinations.
 function cleanText() {
-  let order = ms.impressions.map((_, i) => i);
+  const imps = ms.impressions, L = layout();
+  const piece = imps.map(im => im.x ? "" : im.c), before = {}, after = {};
+  let lead = "";
+  const key = s => lin(s) * 1000 + s.col, cell = new Map();
+  imps.forEach((im, i) => { if (im.c !== "\n" || im.x) cell.set(key(L.slots[i]), i); });
+  for (const o of ms.overstrikes) {
+    const s = L.position(o), i = cell.get(key(s));
+    if (i != null) piece[i] = o.x ? "" : o.c;
+    else if (!o.x) {
+      const a = L.anchor(s).a;
+      if (a < 0) lead += o.c;
+      else if (imps[a].c === "\n" && !imps[a].x) before[a] = (before[a] || "") + o.c;
+      else after[a] = (after[a] || "") + o.c;
+    }
+  }
+  let order = imps.map((_, i) => i);
   for (const m of ms.moves) {
     if (m.dest == null) continue;
     const moved = order.filter(i => i >= m.start && i < m.end);
@@ -150,7 +167,7 @@ function cleanText() {
     let at = order.findIndex(i => i >= m.dest); if (at < 0) at = order.length;
     order.splice(at, 0, ...moved);
   }
-  let s = order.filter(i => !ms.impressions[i].x).map(i => ms.impressions[i].c).join("");
+  let s = lead + order.map(i => (before[i] || "") + piece[i] + (after[i] || "")).join("");
   while (s.includes("   ")) s = s.replaceAll("   ", "  ");
   return s;
 }
@@ -166,6 +183,7 @@ function serialize() {
   const o = { created: ms.created.toISOString().replace(/\.\d{3}Z$/, "Z"), draft: ms.draft,
     impressions: ms.impressions.map(im => ({ c: im.c, x: !!im.x })),
     moves: ms.moves.map(m => m.dest == null ? { start: m.start, end: m.end } : { start: m.start, end: m.end, dest: m.dest }),
+    overstrikes: ms.overstrikes.map(o => ({ a: o.a, c: o.c, col: o.col, dr: o.dr, x: !!o.x })),
     title: ms.title };
   if (ms.note) o.note = ms.note;
   return JSON.stringify(o, null, 2);
@@ -176,7 +194,8 @@ function deserialize(text) {
   return { title: String(o.title || ""), draft: Math.max(1, o.draft | 0 || 1),
     created: o.created ? new Date(o.created) : new Date(), note: o.note || null,
     impressions: o.impressions.map(im => ({ c: String(im.c), x: !!im.x })),
-    moves: (o.moves || []).map(m => ({ start: m.start | 0, end: m.end | 0, dest: m.dest == null ? null : m.dest | 0 })) };
+    moves: (o.moves || []).map(m => ({ start: m.start | 0, end: m.end | 0, dest: m.dest == null ? null : m.dest | 0 })),
+    overstrikes: (o.overstrikes || []).map(v => ({ a: v.a | 0, dr: v.dr | 0, col: v.col | 0, c: String(v.c), x: !!v.x })) };
 }
 
 /* ---------- layout: every impression gets a cell ---------- */
@@ -202,8 +221,33 @@ function layout() {
     if (imps[i].c === "\n" && !imps[i].x) return;
     const m = rowMap[s.page]; if (!m.has(s.row)) m.set(s.row, []); m.get(s.row).push(i);
   });
-  return { slots, end, pageCount, titleRows, rowMap, boundary: i => i < slots.length ? slots[i] : end };
+  const firstLin = titleRows;
+  return {
+    slots, end, pageCount, titleRows, rowMap, firstLin,
+    boundary: i => i < slots.length ? slots[i] : end,
+    // where a key struck over the page lands
+    position(o) { const base = o.a >= 0 && o.a < slots.length ? lin(slots[o.a]) : firstLin; return slotAt(base + o.dr, o.col); },
+    // the impression to tie a cell to: the last one at or before it
+    anchor(pos) {
+      let lo = 0, hi = slots.length;
+      while (lo < hi) { const mid = (lo + hi) >> 1; if (cmp(slots[mid], pos) <= 0) lo = mid + 1; else hi = mid; }
+      const a = lo - 1;
+      return a >= 0 ? { a, dr: lin(pos) - lin(slots[a]) } : { a: -1, dr: lin(pos) - firstLin };
+    },
+    // where the carriage may rest; null = back at the end of the text
+    normalize(c) {
+      if (!c) return null;
+      const l = lin(c), el = lin(end);
+      if (l > el || l < firstLin) return null;
+      const col = Math.max(0, Math.min(c.col, PAGE.cols - 1));
+      if (l === el && col === end.col) return null;
+      return { page: c.page, row: c.row, col };
+    },
+  };
 }
+const lin = s => s.page * PAGE.rows + s.row;
+const slotAt = (l, col) => ({ page: Math.floor(l / PAGE.rows), row: l % PAGE.rows, col });
+const cmp = (a, b) => a.page - b.page || a.row - b.row || a.col - b.col;
 
 function boundaryIndex(L, page, x, y) {
   const n = ms.impressions.length;
@@ -337,6 +381,12 @@ function drawPage(pen, p, L, o) {
     if (im.c !== " ") strike(pen, im.c, x, b, i);
     if (im.x) strike(pen, "x", x, b + 2.2, i + 7777777, true);
   }
+  // keys struck with the carriage moved back over the page
+  ms.overstrikes.forEach((ov, k) => {
+    const s = L.position(ov); if (s.page !== p) return;
+    if (ov.x) strike(pen, "x", X(s.col), BL(s.row) + 2.2, 9000000 + k, true);
+    else strike(pen, ov.c, X(s.col), BL(s.row), 8000000 + k);
+  });
   if (o.pageNotes && p === 0) drawPageNote(pen, pageNote());
   drawMoves(pen, p, L, o);
   if (o.screen && o.pasteMark != null) {
@@ -515,10 +565,12 @@ const pagesEl = $("pages"), desk = $("desk");
 const ink = document.createElement("textarea");
 ink.id = "ink"; ink.setAttribute("aria-label", "Typewriter. Type to strike keys; backspace x's out.");
 ink.autocapitalize = "off"; ink.autocomplete = "off"; ink.spellcheck = false;
-const carriage = document.createElement("div"); carriage.id = "carriage";
+const carriageEl = document.createElement("div"); carriageEl.id = "carriage";
 const markedEl = document.createElement("div"); markedEl.id = "marked";
 
 let L = layout(), zoom = 1.25, selection = null, pasteMark = null, composing = false;
+let carriage = null;   // moved back over the page with the arrows; null = at the end of the text
+const carriagePos = () => carriage || L.end;
 let showNotes = true;
 const sheets = [];
 const visible = new Set(), stale = new Set();
@@ -555,35 +607,39 @@ function drawSheet(p) {
 
 let frame = 0, scrollAfter = false;
 function render(scroll) {
+  // Layout is kept current on every keystroke (keys can arrive faster than frames);
+  // only the drawing waits for the next frame.
+  L = layout();
+  carriage = L.normalize(carriage);
   scrollAfter = scrollAfter || !!scroll;
   if (frame) return;
   frame = requestAnimationFrame(() => {
     frame = 0;
-    L = layout();
     ensureSheets(L.pageCount);
     sheets.forEach((s, p) => { sizeSheet(s); if (visible.has(p)) drawSheet(p); else stale.add(p); });
     placeCarriage();
-    if (scrollAfter) carriage.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (scrollAfter) carriageEl.scrollIntoView({ block: "nearest", inline: "nearest" });
     scrollAfter = false;
     footer(); persist();
   });
 }
 function placeCarriage() {
-  const e = L.end, host = sheets[e.page].el;
-  if (carriage.parentNode !== host) host.append(carriage, markedEl, ink);
+  const e = carriagePos(), host = sheets[e.page].el;
+  if (carriageEl.parentNode !== host) host.append(carriageEl, markedEl, ink);
   const x = X(e.col) * zoom, b = BL(e.row) * zoom;
-  Object.assign(carriage.style, { left: x + "px", top: (b + 2.5 * zoom) + "px", width: PAGE.cw * zoom + "px", height: Math.max(1.5, 1.6 * zoom) + "px" });
+  Object.assign(carriageEl.style, { left: x + "px", top: (b + 2.5 * zoom) + "px", width: PAGE.cw * zoom + "px", height: Math.max(1.5, 1.6 * zoom) + "px" });
   Object.assign(ink.style, { left: x + "px", top: (b - 12 * zoom) + "px", fontSize: 12 * zoom + "px" });
   Object.assign(markedEl.style, { left: x + "px", top: (b - 12 * zoom) + "px", fontSize: 12 * zoom + "px" });
-  carriage.classList.toggle("off", document.activeElement !== ink);
+  carriageEl.classList.toggle("off", document.activeElement !== ink);
 }
 function footer() {
   let h;
   if (pendingIndex() >= 0) h = pasteMark == null
     ? "Passage circled. Click where it goes, then ⌘V (or ⌘V now to send it to the end). Esc lets it be."
     : "⌘V to draw the arrow to the marked spot. Esc clears the mark.";
+  else if (carriage) h = "Carriage moved back: keys print over what's there, backspace x's out. → past the end, End or Esc returns.";
   else if (selection) h = "⌘X to circle this passage and move it.";
-  else h = "Keep typing. Backspace x's out. Select and ⌘X to circle a passage, then ⌘V to place it.";
+  else h = "Keep typing. Backspace x's out. Arrows move the carriage. Select and ⌘X to circle, ⌘V to place.";
   $("hint").textContent = h;
   const w = wordCount();
   $("tally").textContent = `${w} word${w === 1 ? "" : "s"} · p. ${L.end.page + 1} of ${L.pageCount}`;
@@ -616,8 +672,47 @@ function undo() { if (!undoStack.length) return; redoStack.push(JSON.stringify(m
 function redo() { if (!redoStack.length) return; undoStack.push(JSON.stringify(ms.moves)); ms.moves = JSON.parse(redoStack.pop()); render(); }
 
 /* ---------- typing ---------- */
-function type(s) { if (!s) return; typeText(s); selection = null; render(true); }
-function backspace() { strikeLast(); selection = null; render(true); }
+function type(s) {
+  if (!s) return;
+  if (!carriage) { typeText(s); selection = null; render(true); return; }
+  // Moved back over the page: keys print over whatever is in the cell.
+  let stream = "";
+  for (const ch of typewriterize(s)) {
+    let c = carriage;
+    if (!c) { stream += ch; continue; }
+    if (lin(c) === lin(L.end) && c.col > L.end.col) {
+      stream += " ".repeat(c.col - L.end.col) + ch;   // past the end: the gap becomes spaces
+      carriage = null; continue;
+    }
+    if (ch === "\n") c = slotAt(lin(c) + 1, 0);
+    else if (ch === " ") c = { ...c, col: c.col + 1 };
+    else { overstrike(ch, c, false); c = { ...c, col: c.col + 1 }; }
+    carriage = L.normalize(c);
+  }
+  if (stream) typeText(stream);
+  selection = null; render(true);
+}
+function overstrike(ch, pos, x) {
+  const { a, dr } = L.anchor(pos);
+  ms.overstrikes.push({ a, dr, col: pos.col, c: ch, x });
+}
+function backspace() {
+  if (carriage) {
+    if (carriage.col === 0) return;
+    const c = { ...carriage, col: carriage.col - 1 };
+    if (!(lin(c) === lin(L.end) && c.col >= L.end.col)) overstrike("x", c, true);
+    carriage = L.normalize(c);
+  } else strikeLast();
+  selection = null; render(true);
+}
+function moveCarriage(c) { carriage = L.normalize(c); render(true); }
+function arrowKey(key) {
+  const c = carriagePos();
+  if (key === "ArrowLeft") { if (c.col > 0) moveCarriage({ ...c, col: Math.min(c.col, PAGE.cols) - 1 }); }
+  else if (key === "ArrowRight") { if (c.col < PAGE.cols - 1) moveCarriage({ ...c, col: c.col + 1 }); }
+  else if (key === "ArrowUp") { if (lin(c) - 1 >= L.firstLin) moveCarriage(slotAt(lin(c) - 1, Math.min(c.col, PAGE.cols - 1))); }
+  else if (key === "ArrowDown") { if (lin(c) + 1 <= lin(L.end)) moveCarriage(slotAt(lin(c) + 1, Math.min(c.col, PAGE.cols - 1))); }
+}
 function cut() {
   if (!selection) return false;
   const text = liveText(...selection);
@@ -639,7 +734,8 @@ function place() {
   return true;
 }
 function escape() {
-  if (selection || pasteMark != null) { selection = null; pasteMark = null; render(); }
+  if (carriage) moveCarriage(null);
+  else if (selection || pasteMark != null) { selection = null; pasteMark = null; render(); }
   else { const k = pendingIndex(); if (k >= 0) changeMoves(() => ms.moves.splice(k, 1)); }
 }
 
@@ -656,15 +752,17 @@ ink.addEventListener("keydown", e => {
     else if (k === "e") { e.preventDefault(); openPdf(); }
     else if (k === "i") { e.preventDefault(); openTitle(); }
     else if (k === "a") e.preventDefault();
+    else if (e.key === "ArrowDown" || e.key === "ArrowRight") { e.preventDefault(); moveCarriage(null); }
     return;
   }
   switch (e.key) {
     case "Backspace": e.preventDefault(); backspace(); break;
     case "Enter": e.preventDefault(); type("\n"); break;
-    case "Tab": e.preventDefault(); type(" ".repeat(5 - L.end.col % 5)); break;
+    case "Tab": e.preventDefault(); type(" ".repeat(5 - carriagePos().col % 5)); break;
     case "Escape": e.preventDefault(); escape(); break;
-    case "Delete": case "ArrowLeft": case "ArrowRight": case "ArrowUp": case "ArrowDown":
-    case "Home": case "End": e.preventDefault(); break;   // the carriage only goes forward
+    case "ArrowLeft": case "ArrowRight": case "ArrowUp": case "ArrowDown": e.preventDefault(); arrowKey(e.key); break;
+    case "End": e.preventDefault(); moveCarriage(null); break;
+    case "Delete": case "Home": case "PageUp": case "PageDown": e.preventDefault(); break;
   }
 });
 ink.addEventListener("compositionstart", () => { composing = true; });
@@ -673,8 +771,8 @@ ink.addEventListener("compositionend", () => { composing = false; markedEl.textC
 ink.addEventListener("input", () => { if (composing) return; const v = ink.value; ink.value = ""; type(v); });
 ink.addEventListener("paste", e => { e.preventDefault(); if (place()) return; type(e.clipboardData?.getData("text/plain") || ""); });
 ink.addEventListener("cut", e => e.preventDefault());
-ink.addEventListener("focus", () => carriage.classList.remove("off"));
-ink.addEventListener("blur", () => carriage.classList.add("off"));
+ink.addEventListener("focus", () => carriageEl.classList.remove("off"));
+ink.addEventListener("blur", () => carriageEl.classList.add("off"));
 
 /* ---------- mouse: select a passage, or set where the next paste lands ---------- */
 function hit(ev) {
@@ -811,6 +909,9 @@ function demo() {
   typeText("Move this sentence up.");
   ms.moves.push({ start: s, end: ms.impressions.length, dest: 85 });
   typeText("  And then the stream keeps going.");
+  const LL = layout(), r0 = LL.slots[0];
+  [..."SMALL"].forEach((ch, k) => { const pos = { ...r0, col: 29 + k }, { a, dr } = LL.anchor(pos); ms.overstrikes.push({ a, dr, col: pos.col, c: ch, x: false }); });
+  for (let k = 0; k < 5; k++) { const pos = { ...r0, col: 35 + k }, { a, dr } = LL.anchor(pos); ms.overstrikes.push({ a, dr, col: pos.col, c: "x", x: true }); }
 }
 </script>
 </body>

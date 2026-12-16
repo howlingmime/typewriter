@@ -19,6 +19,10 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
     private(set) var layoutCache = Layout(Manuscript())
     var selection: Range<Int>? { didSet { needsDisplay = true; onChange?() } }
     var pasteMark: Int? { didSet { needsDisplay = true; onChange?() } }
+    /// The carriage when it has been moved back over the page with the
+    /// arrow keys; nil when it sits at the end of the text.
+    var carriage: Slot? { didSet { needsDisplay = true } }
+    var carriagePos: Slot { carriage ?? layoutCache.end }
     private var dragAnchor: Int?
     private var dragged = false
     private var marked = ""
@@ -53,6 +57,7 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
 
     func relayout() {
         layoutCache = Layout(ms)
+        carriage = layoutCache.normalize(carriage)
         let n = CGFloat(layoutCache.pageCount)
         setFrameSize(NSSize(width: Page.width + 2 * Self.pad,
                             height: 2 * Self.pad + n * Page.height + (n - 1) * Self.gap))
@@ -61,7 +66,7 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
     }
 
     func carriageRect() -> NSRect {
-        let e = layoutCache.end
+        let e = carriagePos
         let o = pageOrigin(e.page)
         return NSRect(x: o.x + Page.x(e.col) - 2, y: o.y + Page.baseline(e.row) - 16, width: Page.charWidth + 4, height: 22)
     }
@@ -83,7 +88,8 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
         dirty.fill()
         let opts = RenderOptions(pageNotes: Prefs.showPageNotes, paperTone: true, screen: true,
                                  selection: selection, pasteMark: pasteMark,
-                                 showCarriage: carriageOn && window?.firstResponder === self, markedText: marked)
+                                 showCarriage: carriageOn && window?.firstResponder === self, markedText: marked,
+                                 carriage: carriage)
         let doc = ms
         for p in 0..<layoutCache.pageCount {
             let o = pageOrigin(p)
@@ -142,24 +148,89 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
         let s = (string as? NSAttributedString)?.string ?? (string as? String) ?? ""
         marked = ""
         guard !s.isEmpty else { return }
-        document?.typeText(s)
+        strike(s)
+    }
+
+    /// Types at the carriage. At the end of the text keys feed the stream;
+    /// moved back over the page they print over whatever is in the cell.
+    func strike(_ s: String) {
+        guard let doc = document else { return }
+        guard carriage != nil else { doc.typeText(s); return }
+        var stream = ""
+        for ch in Manuscript.typewriterize(s) {
+            guard var c = carriage else { stream.append(ch); continue }
+            let L = layoutCache
+            if Layout.lin(c) == Layout.lin(L.end) && c.col > L.end.col {
+                // Past the end on the last line: the gap becomes spaces.
+                stream += String(repeating: " ", count: c.col - L.end.col) + String(ch)
+                carriage = nil
+                continue
+            }
+            switch ch {
+            case "\n": c = Layout.slot(lin: Layout.lin(c) + 1, col: 0)
+            case " ": c.col += 1
+            default:
+                doc.overstrike(String(ch), at: c, x: false)
+                c.col += 1
+            }
+            carriage = L.normalize(c)
+        }
+        if !stream.isEmpty { doc.typeText(stream) } else { afterTyping() }
     }
 
     override func doCommand(by sel: Selector) {
         switch sel {
-        case #selector(deleteBackward(_:)): document?.backspace()
+        case #selector(deleteBackward(_:)):
+            if var c = carriage {
+                guard c.col > 0 else { NSSound.beep(); return }
+                c.col -= 1
+                let L = layoutCache
+                if !(Layout.lin(c) == Layout.lin(L.end) && c.col >= L.end.col) {
+                    document?.overstrike("x", at: c, x: true)
+                }
+                carriage = layoutCache.normalize(c)
+                afterTyping()
+            } else {
+                document?.backspace()
+            }
         case #selector(insertNewline(_:)), #selector(insertLineBreak(_:)), #selector(insertNewlineIgnoringFieldEditor(_:)):
-            document?.typeText("\n")
+            strike("\n")
         case #selector(insertTab(_:)):
-            let col = layoutCache.end.col
-            document?.typeText(String(repeating: " ", count: 5 - col % 5))
+            let col = carriagePos.col
+            strike(String(repeating: " ", count: 5 - col % 5))
+        case #selector(moveLeft(_:)):
+            let c = carriagePos
+            guard c.col > 0 else { NSSound.beep(); return }
+            moveCarriage(Slot(page: c.page, row: c.row, col: min(c.col, Page.cols) - 1))
+        case #selector(moveRight(_:)):
+            let c = carriagePos
+            guard c.col < Page.cols - 1 else { NSSound.beep(); return }
+            moveCarriage(Slot(page: c.page, row: c.row, col: c.col + 1))
+        case #selector(moveUp(_:)):
+            let c = carriagePos, l = Layout.lin(c) - 1
+            guard l >= layoutCache.firstLin else { NSSound.beep(); return }
+            moveCarriage(Layout.slot(lin: l, col: min(c.col, Page.cols - 1)))
+        case #selector(moveDown(_:)):
+            let c = carriagePos, l = Layout.lin(c) + 1
+            guard l <= Layout.lin(layoutCache.end) else { NSSound.beep(); return }
+            moveCarriage(Layout.slot(lin: l, col: min(c.col, Page.cols - 1)))
+        case #selector(scrollToEndOfDocument(_:)), #selector(moveToEndOfDocument(_:)), #selector(moveToEndOfLine(_:)):
+            moveCarriage(nil)
         case #selector(cancelOperation(_:)): escape()
-        default: break   // the carriage only goes forward
+        default: break
         }
     }
 
+    func moveCarriage(_ c: Slot?) {
+        carriage = layoutCache.normalize(c)
+        carriageOn = true
+        scrollToVisible(carriageRect().insetBy(dx: -40, dy: -90))
+        onChange?()
+    }
+
     func escape() {
-        if selection != nil || pasteMark != nil { selection = nil; pasteMark = nil }
+        if carriage != nil { moveCarriage(nil) }
+        else if selection != nil || pasteMark != nil { selection = nil; pasteMark = nil }
         else { document?.cancelPendingCut() }
     }
 
@@ -198,7 +269,7 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
             pasteMark = nil
             selection = nil
         } else if let s = NSPasteboard.general.string(forType: .string), !s.isEmpty {
-            doc.typeText(s)
+            strike(s)
         }
     }
 

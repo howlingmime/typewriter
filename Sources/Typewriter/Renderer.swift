@@ -8,6 +8,7 @@ struct RenderOptions {
     var pasteMark: Int? = nil
     var showCarriage = false
     var markedText = ""
+    var carriage: Slot? = nil   // nil: at the end of the text
 }
 
 /// Deterministic noise in [0, 1) so the ink looks the same every time a page is drawn.
@@ -67,6 +68,14 @@ enum Renderer {
             if im.x { strike("x", x: x, baseline: b + 2.2, seed: i &+ 7_777_777, darker: true) }
         }
 
+        // Keys struck with the carriage moved back over the page
+        for (k, ov) in ms.overstrikes.enumerated() {
+            let s = L.position(ov)
+            guard s.page == p else { continue }
+            if ov.x { strike("x", x: Page.x(s.col), baseline: Page.baseline(s.row) + 2.2, seed: 9_000_000 + k, darker: true) }
+            else { strike(ov.c, x: Page.x(s.col), baseline: Page.baseline(s.row), seed: 8_000_000 + k) }
+        }
+
         if o.pageNotes && p == 0 { drawPageNote(ms.pageNote) }
         drawMoves(p, ms, L, o)
 
@@ -75,8 +84,9 @@ enum Renderer {
                 let s = L.boundary(m)
                 if s.page == p { drawCaret(x: Page.x(s.col), baseline: Page.baseline(s.row), color: NSColor.systemBlue.withAlphaComponent(0.8), dashed: true) }
             }
-            if L.end.page == p {
-                let x = Page.x(L.end.col), b = Page.baseline(L.end.row)
+            let car = o.carriage ?? L.end
+            if car.page == p {
+                let x = Page.x(car.col), b = Page.baseline(car.row)
                 if !o.markedText.isEmpty {
                     NSAttributedString(string: o.markedText, attributes: [.font: Ink.typeFont, .foregroundColor: NSColor.gray])
                         .draw(at: NSPoint(x: x, y: b - Ink.typeFont.ascender))
