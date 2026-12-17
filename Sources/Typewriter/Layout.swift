@@ -89,9 +89,56 @@ struct Layout {
     var firstLin: Int { titleRows }
 
     /// Where an overstrike lands on the current layout.
-    func position(_ o: Overstrike) -> Slot {
-        let base = o.a >= 0 && o.a < slots.count ? Layout.lin(slots[o.a]) : firstLin
-        return Layout.slot(lin: base + o.dr, col: o.col)
+    func position(_ o: Overstrike) -> Slot { line(a: o.a, dr: o.dr, col: o.col) }
+
+    func line(a: Int, dr: Int, col: Int = 0) -> Slot {
+        let base = a >= 0 && a < slots.count ? Layout.lin(slots[a]) : firstLin
+        return Layout.slot(lin: max(0, base + dr), col: col)
+    }
+
+    /// A freehand stroke's page and points on the current layout.
+    func points(_ st: Stroke) -> (page: Int, pts: [CGPoint]) {
+        let s = line(a: st.a, dr: st.dr)
+        let b = Page.baseline(s.row)
+        var pts: [CGPoint] = []
+        pts.reserveCapacity(st.pts.count / 2)
+        var i = 0
+        while i + 1 < st.pts.count { pts.append(CGPoint(x: st.pts[i], y: b + st.pts[i + 1])); i += 2 }
+        return (s.page, pts)
+    }
+
+    /// Ties points drawn on a page to the text beneath the first of them.
+    func stroke(page: Int, _ pts: [CGPoint], width: CGFloat) -> Stroke {
+        let p0 = pts.first ?? .zero
+        let row = max(0, min(Page.rows - 1, Int(((p0.y - Page.firstBaseline) / Page.lineHeight).rounded())))
+        let col = max(0, min(Page.cols - 1, Int((p0.x - Page.left) / Page.charWidth)))
+        let (a, dr) = anchor(for: Slot(page: page, row: row, col: col))
+        let b = Page.baseline(row)
+        var flat: [Double] = []
+        flat.reserveCapacity(pts.count * 2)
+        for q in pts {
+            let x: CGFloat = (q.x * 10).rounded() / 10
+            let y: CGFloat = ((q.y - b) * 10).rounded() / 10
+            flat.append(Double(x)); flat.append(Double(y))
+        }
+        return Stroke(a: a, dr: dr, pts: flat, w: Double(width))
+    }
+
+    /// The middle of a type cell, where the ink is.
+    static func center(_ s: Slot) -> CGPoint { CGPoint(x: Page.x(s.col) + Page.charWidth / 2, y: Page.baseline(s.row) - 4) }
+
+    /// Distance from a point to a polyline.
+    static func distance(_ p: CGPoint, _ line: [CGPoint]) -> CGFloat {
+        guard let f = line.first else { return .infinity }
+        var best = hypot(p.x - f.x, p.y - f.y)
+        for k in 1..<max(1, line.count) {
+            let a = line[k - 1], b = line[k]
+            let dx = b.x - a.x, dy = b.y - a.y
+            let l2 = dx * dx + dy * dy
+            let t = l2 > 0 ? max(0, min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)) : 0
+            best = min(best, hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy)))
+        }
+        return best
     }
 
     /// The impression to tie a cell to: the last one at or before it.

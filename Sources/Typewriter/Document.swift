@@ -14,16 +14,11 @@ final class TypescriptDocument: NSDocument, NSWindowDelegate {
     // MARK: file
 
     override func data(ofType typeName: String) throws -> Data {
-        let enc = JSONEncoder()
-        enc.dateEncodingStrategy = .iso8601
-        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-        return try enc.encode(ms)
+        try ms.encoded()
     }
 
     override func read(from data: Data, ofType typeName: String) throws {
-        let dec = JSONDecoder()
-        dec.dateDecodingStrategy = .iso8601
-        ms = try dec.decode(Manuscript.self, from: data)
+        ms = try Manuscript.decoded(data)
         pageView?.relayout()
     }
 
@@ -102,10 +97,16 @@ final class TypescriptDocument: NSDocument, NSWindowDelegate {
             hint?.stringValue = pv.pasteMark == nil
                 ? "Passage circled. Click where it goes, then ⌘V (or ⌘V now to send it to the end). Esc lets it be."
                 : "⌘V to draw the arrow to the marked spot.  Esc clears the mark."
+        } else if pv.tool == .whiteout {
+            hint?.stringValue = "Whiteout brush: drag to paint over the page. ⌘] / ⌘[ brush size. Esc puts the bottle down."
+        } else if pv.tool == .note {
+            hint?.stringValue = "Pencil note: click to write a note there; click a note to scratch it out. ~~word~~ scratches a word. Esc puts it down."
+        } else if pv.tool == .pencil {
+            hint?.stringValue = "Pencil: drag to draw on the page. Esc puts it down."
         } else if pv.carriage != nil {
             hint?.stringValue = "Carriage moved back: keys print over what's there, backspace x's out. → past the end, End or Esc returns."
         } else if pv.selection != nil {
-            hint?.stringValue = "⌘X to circle this passage and move it."
+            hint?.stringValue = "⌘X to circle this passage and move it.  ⇧⌘X to white it out."
         } else {
             hint?.stringValue = "Keep typing. Backspace x's out. Arrows move the carriage. Select and ⌘X to circle, ⌘V to place."
         }
@@ -131,6 +132,48 @@ final class TypescriptDocument: NSDocument, NSWindowDelegate {
         let (a, dr) = L.anchor(for: pos)
         ms.overstrikes.append(Overstrike(a: a, dr: dr, col: pos.col, c: c, x: x))
         updateChangeCount(.changeDone)
+    }
+
+    func addWhiteout(range r: Range<Int>) {
+        addWhiteout(Whiteout(start: r.lowerBound, end: r.upperBound, n: ms.impressions.count, o: ms.overstrikes.count, s: ms.scribbles.count))
+    }
+
+    func addWhiteout(stroke st: Stroke) {
+        addWhiteout(Whiteout(stroke: st, n: ms.impressions.count, o: ms.overstrikes.count, s: ms.scribbles.count))
+    }
+
+    private func addWhiteout(_ w: Whiteout) {
+        ms.whiteouts.append(w)
+        registerMarkUndo(name: "White Out") { $0.ms.whiteouts.removeLast() } redo: { $0.ms.whiteouts.append(w) }
+    }
+
+    func addScribble(_ st: Stroke) {
+        ms.scribbles.append(st)
+        registerMarkUndo(name: "Pencil") { $0.ms.scribbles.removeLast() } redo: { $0.ms.scribbles.append(st) }
+    }
+
+    func addNote(_ n: Note) {
+        ms.notes.append(n)
+        registerMarkUndo(name: "Pencil Note") { $0.ms.notes.removeLast() } redo: { $0.ms.notes.append(n) }
+    }
+
+    /// Scratches a whole note out, or (if it already is) restores it.
+    func toggleScratch(_ k: Int) {
+        let flip: (TypescriptDocument) -> Void = { doc in
+            guard k < doc.ms.notes.count else { return }
+            doc.ms.notes[k].struck = doc.ms.notes[k].struck == true ? nil : true
+        }
+        flip(self)
+        registerMarkUndo(name: "Scratch Out", undo: flip, redo: flip)
+    }
+
+    private func registerMarkUndo(name: String, undo: @escaping (TypescriptDocument) -> Void, redo: @escaping (TypescriptDocument) -> Void) {
+        undoManager?.registerUndo(withTarget: self) { doc in
+            undo(doc)
+            doc.registerMarkUndo(name: name, undo: redo, redo: undo)
+        }
+        undoManager?.setActionName(name)
+        pageView?.relayout()
     }
 
     func circle(_ r: Range<Int>) {

@@ -1,5 +1,6 @@
 import AppKit
 import CoreText
+import UniformTypeIdentifiers
 
 // Bundled faces: Courier Prime for the machine, Reenie Beanie for the pencil.
 for name in ["CourierPrime-Regular", "ReenieBeanie"] {
@@ -11,6 +12,34 @@ for name in ["CourierPrime-Regular", "ReenieBeanie"] {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool { true }
+
+    /// File → Import Markdown…: each file becomes a new typescript window.
+    @objc func importMarkdown(_ sender: Any?) {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText, .plainText]
+        panel.allowsMultipleSelection = true
+        panel.title = "Import Markdown"
+        panel.message = "Corrections, whiteout, pencil notes and moves in the markup are typed and drawn onto the page."
+        guard panel.runModal() == .OK else { return }
+        var problems: [String] = []
+        for url in panel.urls {
+            guard let text = try? String(contentsOf: url, encoding: .utf8) else { problems.append("\(url.lastPathComponent): unreadable"); continue }
+            let r = MarkdownImport.parse(text, fallbackTitle: url.deletingPathExtension().lastPathComponent)
+            problems += r.warnings.map { "\(url.lastPathComponent): \($0)" }
+            let doc = TypescriptDocument()
+            doc.ms = r.ms
+            NSDocumentController.shared.addDocument(doc)
+            doc.makeWindowControllers()
+            doc.showWindows()
+            doc.updateChangeCount(.changeDone)
+        }
+        if !problems.isEmpty {
+            let a = NSAlert()
+            a.messageText = "Imported, with notes"
+            a.informativeText = problems.joined(separator: "\n")
+            a.runModal()
+        }
+    }
     func applicationDidFinishLaunching(_ n: Notification) { NSApp.activate(ignoringOtherApps: true) }
 }
 
@@ -42,6 +71,7 @@ func buildMenu() -> NSMenu {
     sub("File", [
         item("New", #selector(NSDocumentController.newDocument(_:)), "n"),
         item("Open…", #selector(NSDocumentController.openDocument(_:)), "o"),
+        item("Import Markdown…", #selector(AppDelegate.importMarkdown(_:)), "o", [.command, .shift]),
         sep(),
         item("Close", #selector(NSWindow.performClose(_:)), "w"),
         item("Save…", #selector(NSDocument.save(_:)), "s"),
@@ -62,6 +92,17 @@ func buildMenu() -> NSMenu {
         item("Copy", #selector(PageView.copy(_:)), "c"),
         item("Place Passage (Paste)", #selector(PageView.paste(_:)), "v"),
     ])
+    sub("Tools", [
+        item("Type and Select", #selector(PageView.useTypingTool(_:)), "1"),
+        item("Whiteout Brush", #selector(PageView.useWhiteoutTool(_:)), "2"),
+        item("Pencil", #selector(PageView.usePencilTool(_:)), "3"),
+        item("Pencil Note", #selector(PageView.useNoteTool(_:)), "4"),
+        sep(),
+        item("White Out Selection", #selector(PageView.whiteOutSelection(_:)), "x", [.command, .shift]),
+        sep(),
+        item("Larger Brush", #selector(PageView.brushLarger(_:)), "]"),
+        item("Smaller Brush", #selector(PageView.brushSmaller(_:)), "["),
+    ])
     sub("View", [
         item("Show Page Notes", #selector(TypescriptDocument.togglePageNotes(_:)), "n", [.command, .option]),
         sep(),
@@ -79,6 +120,44 @@ func buildMenu() -> NSMenu {
     main.addItem(wh)
     NSApp.windowsMenu = win
     return main
+}
+
+let args = CommandLine.arguments
+func fail(_ msg: String) -> Never { FileHandle.standardError.write((msg + "\n").data(using: .utf8)!); exit(1) }
+
+// `Typewriter --import poem.md out.typescript [out.pdf] [--no-notes] [--no-tone]`
+if let k = args.firstIndex(of: "--import") {
+    let rest = args[(k + 1)...].filter { !$0.hasPrefix("--") }
+    guard rest.count >= 2 else { fail("usage: --import in.md out.typescript [out.pdf]") }
+    let src = URL(fileURLWithPath: rest[rest.startIndex])
+    guard let text = try? String(contentsOf: src, encoding: .utf8) else { fail("can't read \(src.path)") }
+    let r = MarkdownImport.parse(text, fallbackTitle: src.deletingPathExtension().lastPathComponent)
+    for w in r.warnings { FileHandle.standardError.write("\(src.lastPathComponent): \(w)\n".data(using: .utf8)!) }
+    if args.contains("--clean") { print(r.ms.cleanText()) }
+    do {
+        try r.ms.encoded().write(to: URL(fileURLWithPath: rest[rest.startIndex + 1]))
+        if rest.count >= 3 {
+            try PDFMaker.make(r.ms, pageNotes: !args.contains("--no-notes"), paperTone: !args.contains("--no-tone"))
+                .write(to: URL(fileURLWithPath: rest[rest.startIndex + 2]))
+        }
+    } catch { fail("\(error)") }
+    exit(0)
+}
+
+// `Typewriter --collect out.pdf a.typescript b.typescript … [--title T] [--no-notes] [--no-tone]`
+if let k = args.firstIndex(of: "--collect") {
+    var title = ""
+    if let t = args.firstIndex(of: "--title"), t + 1 < args.count { title = args[t + 1] }
+    let rest = args[(k + 1)...].filter { !$0.hasPrefix("--") && $0 != title }
+    guard rest.count >= 2 else { fail("usage: --collect out.pdf in.typescript …") }
+    var list: [Manuscript] = []
+    for path in rest.dropFirst() {
+        do { list.append(try Manuscript.decoded(Data(contentsOf: URL(fileURLWithPath: path)))) }
+        catch { fail("\(path): \(error)") }
+    }
+    let data = PDFMaker.make(list, title: title, pageNotes: !args.contains("--no-notes"), paperTone: !args.contains("--no-tone"))
+    do { try data.write(to: URL(fileURLWithPath: rest[rest.startIndex])) } catch { fail("\(error)") }
+    exit(0)
 }
 
 // `Typewriter --sample out.pdf` writes a demonstration typescript and exits.
@@ -107,6 +186,19 @@ if let k = CommandLine.arguments.firstIndex(of: "--sample"), k + 1 < CommandLine
         let (a, dr) = L.anchor(for: pos)
         ms.overstrikes.append(Overstrike(a: a, dr: dr, col: pos.col, c: "x", x: true))
     }
+    // Whiteout over "laundry" with "CABBAGE" typed back over the fluid; a brushed blot; a pencil tick.
+    let text = ms.impressions.map(\.c).joined()
+    let lb = text.distance(from: text.startIndex, to: text.range(of: "laundry basket,")!.lowerBound)
+    ms.whiteouts.append(Whiteout(start: lb, end: lb + 7, n: ms.impressions.count, o: ms.overstrikes.count, s: 0))
+    let s0 = L.slots[lb]
+    for (k, ch) in "CABBAGE".enumerated() {
+        let pos = Slot(page: s0.page, row: s0.row, col: s0.col + k)
+        let (a, dr) = L.anchor(for: pos)
+        ms.overstrikes.append(Overstrike(a: a, dr: dr, col: pos.col, c: String(ch)))
+    }
+    let blot = L.stroke(page: 0, [CGPoint(x: 400, y: 160), CGPoint(x: 420, y: 163), CGPoint(x: 440, y: 158), CGPoint(x: 455, y: 162)], width: 10)
+    ms.whiteouts.append(Whiteout(stroke: blot, n: ms.impressions.count, o: ms.overstrikes.count, s: 0))
+    ms.scribbles.append(L.stroke(page: 0, [CGPoint(x: 520, y: 150), CGPoint(x: 526, y: 158), CGPoint(x: 540, y: 138)], width: 1))
     if CommandLine.arguments.contains("--clean") { print(ms.cleanText()) }
     try! PDFMaker.make(ms, pageNotes: !CommandLine.arguments.contains("--no-notes"), paperTone: true)
         .write(to: URL(fileURLWithPath: CommandLine.arguments[k + 1]))

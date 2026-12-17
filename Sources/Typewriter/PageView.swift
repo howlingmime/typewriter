@@ -23,6 +23,15 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
     /// arrow keys; nil when it sits at the end of the text.
     var carriage: Slot? { didSet { needsDisplay = true } }
     var carriagePos: Slot { carriage ?? layoutCache.end }
+    enum Tool { case type, whiteout, pencil, note }
+    /// What a mouse drag does: select text, brush on whiteout, or draw in pencil.
+    var tool: Tool = .type {
+        didSet { window?.invalidateCursorRects(for: self); onChange?() }
+    }
+    static let brushWidths: [CGFloat] = [6, 10, 16, 24]
+    var brushWidth: CGFloat = 10 { didSet { window?.invalidateCursorRects(for: self) } }
+    /// The freehand mark being drawn: its page and points in page coordinates.
+    private var live: (page: Int, pts: [CGPoint])?
     private var dragAnchor: Int?
     private var dragged = false
     private var marked = ""
@@ -75,6 +84,12 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
         scrollToVisible(carriageRect().insetBy(dx: -40, dy: -90))
     }
 
+    private func pageAndPoint(_ point: NSPoint) -> (Int, CGPoint) {
+        let p = max(0, min(layoutCache.pageCount - 1, Int((point.y - Self.pad + Self.gap / 2) / (Page.height + Self.gap))))
+        let o = pageOrigin(p)
+        return (p, CGPoint(x: point.x - o.x, y: point.y - o.y))
+    }
+
     private func boundary(at point: NSPoint) -> Int {
         let p = max(0, min(layoutCache.pageCount - 1, Int((point.y - Self.pad + Self.gap / 2) / (Page.height + Self.gap))))
         let o = pageOrigin(p)
@@ -90,7 +105,15 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
                                  selection: selection, pasteMark: pasteMark,
                                  showCarriage: carriageOn && window?.firstResponder === self, markedText: marked,
                                  carriage: carriage)
-        let doc = ms
+        var doc = ms
+        if let live, live.pts.count > 0 {
+            let st = layoutCache.stroke(page: live.page, live.pts, width: brushWidth)
+            if tool == .whiteout {
+                doc.whiteouts.append(Whiteout(stroke: st, n: doc.impressions.count, o: doc.overstrikes.count, s: doc.scribbles.count))
+            } else {
+                doc.scribbles.append(st)
+            }
+        }
         for p in 0..<layoutCache.pageCount {
             let o = pageOrigin(p)
             let r = NSRect(origin: o, size: NSSize(width: Page.width, height: Page.height))
@@ -116,6 +139,18 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
 
     override func mouseDown(with e: NSEvent) {
         window?.makeFirstResponder(self)
+        if tool == .note {
+            let (p, pt) = pageAndPoint(convert(e.locationInWindow, from: nil))
+            noteClick(page: p, at: pt)
+            return
+        }
+        if tool != .type {
+            let (p, pt) = pageAndPoint(convert(e.locationInWindow, from: nil))
+            live = (p, [pt])
+            selection = nil
+            needsDisplay = true
+            return
+        }
         let i = boundary(at: convert(e.locationInWindow, from: nil))
         dragAnchor = i
         dragged = false
@@ -123,6 +158,16 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
     }
 
     override func mouseDragged(with e: NSEvent) {
+        if var l = live {
+            let (p, pt) = pageAndPoint(convert(e.locationInWindow, from: nil))
+            // The mark stays on the page it started on (and is clipped there).
+            let o = pageOrigin(l.page), o2 = pageOrigin(p)
+            l.pts.append(CGPoint(x: pt.x + o2.x - o.x, y: pt.y + o2.y - o.y))
+            live = l
+            needsDisplay = true
+            autoscroll(with: e)
+            return
+        }
         guard let a = dragAnchor else { return }
         let i = boundary(at: convert(e.locationInWindow, from: nil))
         dragged = true
@@ -131,6 +176,12 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
     }
 
     override func mouseUp(with e: NSEvent) {
+        if let l = live {
+            live = nil
+            let st = layoutCache.stroke(page: l.page, l.pts, width: brushWidth)
+            if tool == .whiteout { document?.addWhiteout(stroke: st) } else { document?.addScribble(st) }
+            return
+        }
         defer { dragAnchor = nil }
         if !dragged, let a = dragAnchor {
             pasteMark = a >= ms.impressions.count ? nil : a
@@ -229,7 +280,8 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
     }
 
     func escape() {
-        if carriage != nil { moveCarriage(nil) }
+        if tool != .type { tool = .type }
+        else if carriage != nil { moveCarriage(nil) }
         else if selection != nil || pasteMark != nil { selection = nil; pasteMark = nil }
         else { document?.cancelPendingCut() }
     }
@@ -273,8 +325,85 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
         }
     }
 
+    // MARK: tools
+
+    @objc func useTypingTool(_ sender: Any?) { tool = .type }
+    @objc func useWhiteoutTool(_ sender: Any?) { tool = tool == .whiteout ? .type : .whiteout }
+    @objc func usePencilTool(_ sender: Any?) { tool = tool == .pencil ? .type : .pencil }
+    @objc func useNoteTool(_ sender: Any?) { tool = tool == .note ? .type : .note }
+
+    /// Clicking a note scratches it out (or, if it's already scratched out,
+    /// rubs that out). Clicking anywhere else writes a new one there.
+    private func noteClick(page p: Int, at pt: CGPoint) {
+        guard let doc = document else { return }
+        let L = layoutCache
+        for (k, n) in ms.notes.enumerated().reversed() {
+            let b = Renderer.noteBounds(n, index: k, L)
+            if b.page == p && b.rect.contains(pt) { doc.toggleScratch(k); return }
+        }
+        guard let win = window else { return }
+        let alert = NSAlert()
+        alert.messageText = "Pencil Note"
+        alert.informativeText = "Written where you clicked. Put ~~ around words to scratch them out, like ~~maybe~~ yes."
+        let field = NSTextField(string: "")
+        field.placeholderString = "who says?"
+        field.frame = NSRect(x: 0, y: 0, width: 280, height: 24)
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Write")
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = field
+        alert.beginSheetModal(for: win) { [weak self] resp in
+            guard let self, resp == .alertFirstButtonReturn else { return }
+            let text = field.stringValue.trimmingCharacters(in: .whitespaces)
+            guard !text.isEmpty else { return }
+            let row = max(0, min(Page.rows - 1, Int(((pt.y - Page.firstBaseline) / Page.lineHeight).rounded())))
+            let col = max(0, min(Page.cols - 1, Int((pt.x - Page.left) / Page.charWidth)))
+            let (a, dr) = self.layoutCache.anchor(for: Slot(page: p, row: row, col: col))
+            let rot = Double((noise(self.ms.notes.count * 17 + a, 71) - 0.6) * 4)
+            doc.addNote(Note(a: a, dr: dr, x: Double(pt.x), dy: Double(pt.y + 5 - Page.baseline(row)), text: text, size: 16, rot: rot))
+            self.window?.makeFirstResponder(self)
+        }
+    }
+
+    @objc func whiteOutSelection(_ sender: Any?) {
+        guard let sel = selection, let doc = document else { NSSound.beep(); return }
+        doc.addWhiteout(range: sel)
+        selection = nil
+    }
+    @objc func brushLarger(_ sender: Any?) {
+        brushWidth = Self.brushWidths.first { $0 > brushWidth } ?? brushWidth
+    }
+    @objc func brushSmaller(_ sender: Any?) {
+        brushWidth = Self.brushWidths.last { $0 < brushWidth } ?? brushWidth
+    }
+
+    override func resetCursorRects() {
+        switch tool {
+        case .type: addCursorRect(visibleRect, cursor: .iBeam)
+        case .pencil: addCursorRect(visibleRect, cursor: .crosshair)
+        case .note: addCursorRect(visibleRect, cursor: .pointingHand)
+        case .whiteout:
+            let mag = enclosingScrollView?.magnification ?? 1
+            let d = max(8, brushWidth * mag + 2)
+            let img = NSImage(size: NSSize(width: d + 2, height: d + 2), flipped: false) { _ in
+                let c = NSBezierPath(ovalIn: NSRect(x: 1, y: 1, width: d, height: d))
+                NSColor.white.withAlphaComponent(0.55).setFill(); c.fill()
+                NSColor.black.withAlphaComponent(0.6).setStroke(); c.lineWidth = 1; c.stroke()
+                return true
+            }
+            addCursorRect(visibleRect, cursor: NSCursor(image: img, hotSpot: NSPoint(x: d / 2 + 1, y: d / 2 + 1)))
+        }
+    }
+
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
+        case #selector(useTypingTool(_:)): item.state = tool == .type ? .on : .off; return true
+        case #selector(useWhiteoutTool(_:)): item.state = tool == .whiteout ? .on : .off; return true
+        case #selector(usePencilTool(_:)): item.state = tool == .pencil ? .on : .off; return true
+        case #selector(useNoteTool(_:)): item.state = tool == .note ? .on : .off; return true
+        case #selector(whiteOutSelection(_:)): return selection != nil
+        case #selector(brushLarger(_:)): return brushWidth < Self.brushWidths.last!
+        case #selector(brushSmaller(_:)): return brushWidth > Self.brushWidths.first!
         case #selector(cut(_:)), #selector(copy(_:)): return selection != nil
         case #selector(paste(_:)):
             return ms.pendingMoveIndex != nil || NSPasteboard.general.string(forType: .string) != nil
@@ -290,6 +419,7 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
     private func zoom(by f: CGFloat) {
         guard let sv = enclosingScrollView else { return }
         sv.magnification = min(sv.maxMagnification, max(sv.minMagnification, sv.magnification * f))
+        window?.invalidateCursorRects(for: self)
     }
 
     // MARK: NSTextInputClient (enough for dead keys and input methods)

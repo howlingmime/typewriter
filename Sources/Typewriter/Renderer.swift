@@ -42,8 +42,8 @@ enum Renderer {
     /// Draws page `p` into the current graphics context, which must be flipped
     /// with the page's top-left corner at the origin.
     static func drawPage(_ p: Int, _ ms: Manuscript, _ L: Layout, _ o: RenderOptions) {
+        Hand.mood = Hand.Mood(seed: ms.handSeed)
         drawPaper(o)
-        if o.screen, let sel = o.selection { drawSelection(sel, p, ms, L) }
 
         // Title block, page headers, folios
         if p == 0 && L.titleRows > 0 {
@@ -57,27 +57,44 @@ enum Renderer {
         let folio = "- \(p + 1) -"
         typeString(folio, x: Page.width / 2 - CGFloat(folio.count) * Page.charWidth / 2, baseline: 756, seed: -5000 - p * 10)
 
-        // The typing itself
-        for (i, s) in L.slots.enumerated() where s.page == p {
-            let im = ms.impressions[i]
-            if im.c == "\n" && !im.x { continue }
-            if s.col >= Page.cols + 6 { continue }
-            let x = Page.x(s.col)
-            let b = Page.baseline(s.row)
-            if im.c != " " { strike(im.c, x: x, baseline: b, seed: i) }
-            if im.x { strike("x", x: x, baseline: b + 2.2, seed: i &+ 7_777_777, darker: true) }
+        // The typing, the pencil and the correction fluid, in the order they
+        // reached the paper: each whiteout covers only what came before it.
+        let pageSlots = L.slots.indices.filter { L.slots[$0].page == p }
+        var ni = 0, no = 0, ns = 0   // ni counts through pageSlots
+        func inkUpTo(n: Int, o ovN: Int, s sN: Int) {
+            while ni < pageSlots.count && pageSlots[ni] < n {
+                let i = pageSlots[ni]; ni += 1
+                let s = L.slots[i], im = ms.impressions[i]
+                if im.c == "\n" && !im.x { continue }
+                if s.col >= Page.cols + 6 { continue }
+                let x = Page.x(s.col)
+                let b = Page.baseline(s.row)
+                if im.c != " " { strike(im.c, x: x, baseline: b, seed: i) }
+                if im.x { strike("x", x: x, baseline: b + 2.2, seed: i &+ 7_777_777, darker: true) }
+            }
+            // Keys struck with the carriage moved back over the page
+            while no < min(ovN, ms.overstrikes.count) {
+                let k = no, ov = ms.overstrikes[k]; no += 1
+                let s = L.position(ov)
+                guard s.page == p else { continue }
+                if ov.x { strike("x", x: Page.x(s.col), baseline: Page.baseline(s.row) + 2.2, seed: 9_000_000 + k, darker: true) }
+                else { strike(ov.c, x: Page.x(s.col), baseline: Page.baseline(s.row), seed: 8_000_000 + k) }
+            }
+            while ns < min(sN, ms.scribbles.count) {
+                let st = L.points(ms.scribbles[ns]); ns += 1
+                if st.page == p { pencilStroke(Sketch.freehand(st.pts)) }
+            }
         }
-
-        // Keys struck with the carriage moved back over the page
-        for (k, ov) in ms.overstrikes.enumerated() {
-            let s = L.position(ov)
-            guard s.page == p else { continue }
-            if ov.x { strike("x", x: Page.x(s.col), baseline: Page.baseline(s.row) + 2.2, seed: 9_000_000 + k, darker: true) }
-            else { strike(ov.c, x: Page.x(s.col), baseline: Page.baseline(s.row), seed: 8_000_000 + k) }
+        for w in ms.whiteouts {
+            inkUpTo(n: w.n, o: w.o, s: w.s)
+            drawWhiteout(w, p, ms, L, tone: o.paperTone)
         }
+        inkUpTo(n: .max, o: .max, s: .max)
+        if o.screen, let sel = o.selection { drawSelection(sel, p, ms, L) }
 
         if o.pageNotes && p == 0 { drawPageNote(ms.pageNote) }
         drawMoves(p, ms, L, o)
+        drawNotes(p, ms, L)
 
         if o.screen {
             if let m = o.pasteMark {
@@ -157,19 +174,41 @@ enum Renderer {
         ctx.saveGState()
         ctx.translateBy(x: Page.width - 46, y: 22)
         ctx.rotate(by: 2.2 * .pi / 180)
-        let attrs: [NSAttributedString.Key: Any] = [.font: Ink.handFont, .foregroundColor: Ink.pencil]
-        var y: CGFloat = 0
-        for line in note.split(separator: "\n", omittingEmptySubsequences: false) {
-            let s = NSAttributedString(string: String(line), attributes: attrs)
-            s.draw(at: NSPoint(x: -s.size().width, y: y))
-            y += Ink.handFont.pointSize * 1.0
+        let size = Ink.handFont.pointSize
+        for (i, line) in note.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
+            let h = Hand.layout(String(line), size: size, seed: 5_000 + i * 131)
+            Hand.draw(h, at: CGPoint(x: -h.width, y: CGFloat(i) * size + Ink.handFont.ascender))
         }
         ctx.restoreGState()
     }
 
+    static func drawNotes(_ p: Int, _ ms: Manuscript, _ L: Layout) {
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        for (k, n) in ms.notes.enumerated() {
+            let s = L.line(a: n.a, dr: n.dr)
+            guard s.page == p else { continue }
+            let h = Hand.layout(n, seed: k * 97 + n.a)
+            ctx.saveGState()
+            ctx.translateBy(x: n.right ? CGFloat(n.x) - h.width : CGFloat(n.x), y: Page.baseline(s.row) + CGFloat(n.dy))
+            ctx.rotate(by: CGFloat(n.rot) * .pi / 180)
+            Hand.draw(h, at: .zero)
+            ctx.restoreGState()
+        }
+    }
+
+    /// Where a pencilled note sits (unrotated), for clicking on it.
+    static func noteBounds(_ n: Note, index k: Int, _ L: Layout) -> (page: Int, rect: CGRect) {
+        let s = L.line(a: n.a, dr: n.dr)
+        let h = Hand.layout(n, seed: k * 97 + n.a)
+        let x = n.right ? CGFloat(n.x) - h.width : CGFloat(n.x)
+        let b = Page.baseline(s.row) + CGFloat(n.dy), sz = CGFloat(n.size)
+        return (s.page, CGRect(x: x - 3, y: b - sz * 0.8, width: h.width + 6, height: sz * 1.1))
+    }
+
     static func hand(_ text: String, at p: NSPoint, size: CGFloat = 18) {
-        let f = NSFont(descriptor: Ink.handFont.fontDescriptor, size: size * Ink.handFont.pointSize / 21) ?? Ink.handFont
-        NSAttributedString(string: text, attributes: [.font: f, .foregroundColor: Ink.pencil]).draw(at: p)
+        let sz = size * Ink.handFont.pointSize / 21
+        let f = Hand.font(sz)
+        Hand.draw(Hand.layout(text, size: sz, seed: Int(p.x * 7 + p.y * 13)), at: CGPoint(x: p.x, y: p.y + f.ascender))
     }
 
     static func pencilStroke(_ path: NSBezierPath, dashed: Bool = false) {
@@ -316,6 +355,42 @@ enum Renderer {
         pencilStroke(path)
     }
 
+    // MARK: correction fluid
+
+    static let fluid = NSColor(srgbRed: 0.995, green: 0.995, blue: 0.988, alpha: 1)
+
+    static func drawWhiteout(_ w: Whiteout, _ p: Int, _ ms: Manuscript, _ L: Layout, tone: Bool) {
+        // A faint rim where the dried fluid stands proud of the paper.
+        let rim = NSColor(srgbRed: 0.45, green: 0.43, blue: 0.40, alpha: tone ? 0.17 : 0.13)
+        if let st = w.stroke {
+            let (page, pts) = L.points(st)
+            guard page == p, !pts.isEmpty else { return }
+            let path = Sketch.freehand(pts)
+            path.lineCapStyle = .round; path.lineJoinStyle = .round
+            rim.setStroke(); path.lineWidth = CGFloat(st.w) + 0.9; path.stroke()
+            fluid.setStroke(); path.lineWidth = CGFloat(st.w); path.stroke()
+            // a little body: the fluid pools slightly thicker along the middle
+            NSColor.white.withAlphaComponent(0.8).setStroke(); path.lineWidth = CGFloat(st.w) * 0.45; path.stroke()
+        } else if let a = w.start, let b = w.end {
+            let n = min(b, w.n, ms.impressions.count)
+            guard a < n else { return }
+            var byRow: [Int: (Int, Int)] = [:]
+            for i in a..<n {
+                let s = L.slots[i], im = ms.impressions[i]
+                guard s.page == p, im.c != "\n" || im.x else { continue }
+                let c = min(s.col, Page.cols + 5)
+                if let (l, r) = byRow[s.row] { byRow[s.row] = (min(l, c), max(r, c)) } else { byRow[s.row] = (c, c) }
+            }
+            for (row, (l, r)) in byRow {
+                let blob = Sketch.dab(x0: Page.x(l) - 1.2, x1: Page.x(r + 1) + 1.2,
+                                      top: Page.baseline(row) - 12, bottom: Page.baseline(row) + 6,
+                                      seed: a * 131 + row)
+                rim.setStroke(); blob.lineWidth = 0.9; blob.stroke()
+                fluid.setFill(); blob.fill()
+            }
+        }
+    }
+
     // MARK: screen-only
 
     static func drawSelection(_ sel: Range<Int>, _ p: Int, _ ms: Manuscript, _ L: Layout) {
@@ -333,8 +408,266 @@ enum Renderer {
     }
 }
 
+/// Pencilled handwriting. No two letters come out alike: each has its own
+/// size, tilt, pressure and height off a baseline that wanders, now and then
+/// a letter is gone over twice, and `~~words~~` are scratched out.
+enum Hand {
+    struct Glyph { var ch: String; var x: CGFloat; var dy: CGFloat; var size: CGFloat; var rot: CGFloat; var alpha: CGFloat; var ghost: Bool; var seed: Int; var sx: CGFloat }
+    struct Scratch { var x0: CGFloat; var x1: CGFloat; var seed: Int }
+    struct Line { var glyphs: [Glyph] = []; var scratches: [Scratch] = []; var width: CGFloat = 0; var size: CGFloat = 16 }
+
+    /// How the hand was going that day: one set per typescript, so the notes
+    /// on different sheets look written at different sittings.
+    struct Mood {
+        var seed = 0
+        var slant: CGFloat = 0        // added lean
+        var size: CGFloat = 1
+        var width: CGFloat = 1        // letters narrow or broad
+        var spacing: CGFloat = 0.9    // how close letters sit
+        var wordGap: CGFloat = 1
+        var wobble: CGFloat = 1       // shakiness of strokes
+        var drift: CGFloat = 1        // baseline wander
+        var tilt: CGFloat = 0         // the line's letters tipped one way
+        var jitter: CGFloat = 1       // letter-to-letter irregularity
+        var pressure: CGFloat = 0.8
+        var weight: CGFloat = 0.5     // how hard the pencil is pressed
+        var tone: CGFloat = 0.42      // graphite grey (lower is darker)
+        var flare: CGFloat = 0        // tops wider than feet, or the reverse
+        var tall: CGFloat = 1         // ascenders/x-height stretch
+        init() {}
+        init(seed: Int) {
+            self.seed = seed
+            func n(_ k: UInt64) -> CGFloat { noise(seed, 300 + k) }
+            slant = (n(0) - 0.55) * 0.5
+            size = 0.86 + n(1) * 0.3
+            width = 0.88 + n(2) * 0.28
+            spacing = 0.84 + n(3) * 0.14
+            wordGap = 0.85 + n(4) * 0.45
+            wobble = 0.5 + n(5) * 0.9
+            drift = 0.4 + n(6) * 1.4
+            tilt = (n(7) - 0.5) * 0.12
+            jitter = 0.6 + n(8) * 0.7
+            pressure = 0.55 + n(9) * 0.4
+            weight = n(10)
+            tone = 0.26 + n(11) * 0.24
+            flare = (n(12) - 0.5) * 0.4
+            tall = 0.85 + n(13) * 0.3
+        }
+    }
+    nonisolated(unsafe) static var mood = Mood()
+
+    nonisolated(unsafe) private static var fonts: [Int: NSFont] = [:]
+    static func font(_ size: CGFloat) -> NSFont {
+        let key = Int((size * 4).rounded())
+        if let f = fonts[key] { return f }
+        let f = NSFont(descriptor: Ink.handFont.fontDescriptor, size: CGFloat(key) / 4) ?? Ink.handFont
+        fonts[key] = f
+        return f
+    }
+
+    static func layout(_ n: Note, seed: Int) -> Line {
+        var line = layout(n.text, size: CGFloat(n.size), seed: seed)
+        if n.struck == true { line.scratches.append(Scratch(x0: 0, x1: line.width, seed: seed &+ 4_001)) }
+        return line
+    }
+
+    static func layout(_ text: String, size baseSize: CGFloat, seed baseSeed: Int) -> Line {
+        let m = mood
+        let size = baseSize * m.size
+        let seed = baseSeed &+ m.seed &* 104_729
+        var line = Line(size: size)
+        var x: CGFloat = 0, k = 0
+        let phase = noise(seed, 109) * 2 * .pi
+        for (i, part) in text.components(separatedBy: "~~").enumerated() {
+            let x0 = x
+            for ch in part {
+                k += 1
+                func n(_ salt: UInt64) -> CGFloat { noise(seed &* 7919 &+ k, salt) }
+                let j = m.jitter
+                let sz = size * (1 + (n(101) - 0.5) * 0.2 * j)
+                let sx = m.width * (1 + (n(107) - 0.5) * 0.26 * j)     // narrow or wide
+                let w = NSAttributedString(string: String(ch), attributes: [.font: font(sz)]).size().width
+                    * (ch == " " ? m.wordGap * (0.95 + n(108) * 0.25) : sx)
+                if ch != " " {
+                    let wander = sin(CGFloat(k) * (0.35 + noise(seed, 110) * 0.5) + phase) * size * 0.04 * m.drift
+                    line.glyphs.append(Glyph(ch: String(ch), x: x, dy: wander + (n(102) - 0.5) * size * 0.08 * j,
+                                             size: sz, rot: m.tilt + (n(103) - 0.5) * 0.18 * j,
+                                             alpha: min(1, m.pressure + (n(104) - 0.5) * 0.3), ghost: n(105) > 0.86,
+                                             seed: seed &* 7919 &+ k, sx: sx))
+                }
+                x += w * (m.spacing + n(106) * 0.1)
+            }
+            // odd pieces sit between ~~ marks: scratched out (trailing spaces aside)
+            if i % 2 == 1 {
+                let trimmed = part.reversed().prefix { $0 == " " }.count
+                let end = x - CGFloat(trimmed) * size * 0.25
+                if end > x0 { line.scratches.append(Scratch(x0: x0, x1: end, seed: seed &* 31 &+ i)) }
+            }
+        }
+        line.width = x
+        return line
+    }
+
+    /// Draws a laid-out line with its baseline starting at `o`.
+    static func draw(_ line: Line, at o: CGPoint) {
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        for g in line.glyphs {
+            let f = font(g.size)
+            ctx.saveGState()
+            ctx.translateBy(x: o.x + g.x, y: o.y + g.dy)
+            ctx.rotate(by: g.rot)
+            let t = mood.tone
+            let ink = NSColor(srgbRed: t, green: t * 0.99, blue: t * 1.04, alpha: 0.92 * g.alpha)
+            if let shape = letter(g) {
+                // Graphite: a soft first pass, then the letter, sometimes pressed harder.
+                let weight = max(0, noise(g.seed, 120) * 0.6 + mood.weight * 0.6 - 0.5) * 0.04 * g.size
+                ctx.setLineJoin(.round); ctx.setLineCap(.round)
+                ctx.saveGState()
+                ctx.translateBy(x: 0.18, y: 0.12)
+                ctx.addPath(shape); ctx.setFillColor(ink.withAlphaComponent(ink.alphaComponent * 0.16).cgColor); ctx.fillPath()
+                ctx.restoreGState()
+                ctx.addPath(shape); ctx.setFillColor(ink.cgColor); ctx.fillPath()
+                if weight > 0.05 {
+                    ctx.addPath(shape); ctx.setStrokeColor(ink.withAlphaComponent(ink.alphaComponent * 0.8).cgColor)
+                    ctx.setLineWidth(weight); ctx.strokePath()
+                }
+                if g.ghost {
+                    ctx.translateBy(x: 0.45, y: 0.3)
+                    ctx.addPath(shape); ctx.setFillColor(ink.withAlphaComponent(g.alpha * 0.28).cgColor); ctx.fillPath()
+                }
+            } else {
+                NSAttributedString(string: g.ch, attributes: [.font: f, .foregroundColor: ink]).draw(at: NSPoint(x: 0, y: -f.ascender))
+            }
+            ctx.restoreGState()
+        }
+        for sc in line.scratches { scratch(sc, size: line.size, at: o) }
+    }
+
+    /// The letter's outline at 100 pt (y up), from the hand font.
+    nonisolated(unsafe) private static var outlines: [String: CGPath] = [:]
+    static func outline(_ ch: String) -> CGPath? {
+        if let p = outlines[ch] { return p }
+        let f = font(100) as CTFont
+        var chars = Array(ch.utf16), glyphs = [CGGlyph](repeating: 0, count: chars.count)
+        guard chars.count == 1, CTFontGetGlyphsForCharacters(f, &chars, &glyphs, 1),
+              let p = CTFontCreatePathForGlyph(f, glyphs[0], nil) else { return nil }
+        outlines[ch] = p
+        return p
+    }
+
+    /// This one letter: the font's outline slanted, stretched and wobbled its
+    /// own way, so no two come out the same. In page points, y down, origin
+    /// on the baseline.
+    static func letter(_ g: Glyph) -> CGPath? {
+        guard let base = outline(g.ch) else { return nil }
+        func n(_ salt: UInt64) -> CGFloat { noise(g.seed, salt) }
+        let s = g.size / 100
+        let m = mood, j = m.jitter
+        let shear = m.slant + (n(110) - 0.5) * 0.3 * j   // lean
+        let sy = m.tall * (1 + (n(111) - 0.5) * 0.24 * j) // tall or squat
+        let a1 = (1.5 + n(112) * 3.5) * m.wobble, k1 = 0.04 + n(113) * 0.06, p1 = n(114) * 2 * .pi
+        let a2 = (1.2 + n(115) * 3) * m.wobble, k2 = 0.04 + n(116) * 0.06, p2 = n(117) * 2 * .pi
+        let flare = m.flare + (n(118) - 0.5) * 0.3 * j   // wider at the top, or the foot
+        let droop = (n(119) - 0.5) * 6 * j               // one side lower than the other
+        func f(_ p: CGPoint) -> CGPoint {
+            var x = p.x * g.sx, y = p.y * sy
+            x *= 1 + flare * (y / 70)
+            x += y * shear + a1 * sin(y * k1 + p1)
+            y += a2 * sin(x * k2 + p2) + droop * (x / 60)
+            return CGPoint(x: x * s, y: -y * s)
+        }
+        let out = CGMutablePath()
+        base.applyWithBlock { e in
+            let pts = e.pointee.points
+            switch e.pointee.type {
+            case .moveToPoint: out.move(to: f(pts[0]))
+            case .addLineToPoint: out.addLine(to: f(pts[0]))
+            case .addQuadCurveToPoint: out.addQuadCurve(to: f(pts[1]), control: f(pts[0]))
+            case .addCurveToPoint: out.addCurve(to: f(pts[2]), control1: f(pts[0]), control2: f(pts[1]))
+            case .closeSubpath: out.closeSubpath()
+            @unknown default: break
+            }
+        }
+        return out
+    }
+
+    /// Crossing out, three ways: a line or two through it, a zigzag, or a coil.
+    static func scratch(_ sc: Scratch, size: CGFloat, at o: CGPoint) {
+        func n(_ k: Int, _ salt: UInt64) -> CGFloat { noise(sc.seed &* 613 &+ k, salt) }
+        let x0 = o.x + sc.x0 - 2, x1 = o.x + sc.x1 + 2
+        let mid = o.y - size * 0.22
+        let style = Int(n(0, 201) * 3)
+        switch style {
+        case 0:
+            let strokes = n(0, 202) > 0.45 ? 2 : 1
+            for j in 0..<strokes {
+                let y0 = mid + (n(j, 203) - 0.5) * size * 0.14 + CGFloat(j) * size * 0.1
+                let slope = (n(j, 204) - 0.5) * size * 0.16
+                let pts = (0...4).map { q -> CGPoint in
+                    let t = CGFloat(q) / 4
+                    return CGPoint(x: x0 + (x1 - x0) * t + (q == 0 ? -1.5 : q == 4 ? 2 : 0),
+                                   y: y0 + slope * t + (n(j * 5 + q, 205) - 0.5) * 1.2)
+                }
+                Renderer.pencilStroke(Sketch.smooth(pts))
+            }
+        case 1:
+            let path = NSBezierPath()
+            var x = x0, up = true, q = 0
+            path.move(to: CGPoint(x: x, y: mid))
+            while x < x1 {
+                x += size * (0.17 + n(q, 206) * 0.1)
+                let y = up ? o.y - size * (0.36 + n(q, 207) * 0.1) : o.y - size * (0.02 + n(q, 208) * 0.06)
+                path.line(to: CGPoint(x: min(x, x1 + 1), y: y))
+                up.toggle(); q += 1
+            }
+            Renderer.pencilStroke(path)
+        default:
+            let turns = max(3, Int((x1 - x0) / (size * 0.32)))
+            let steps = turns * 8
+            let pts = (0...steps).map { q -> CGPoint in
+                let t = CGFloat(q) / CGFloat(steps), a = CGFloat(q) / 8 * 2 * .pi
+                return CGPoint(x: x0 + (x1 - x0) * t + cos(a) * size * 0.14,
+                               y: mid + sin(a) * size * (0.2 + n(q / 8, 209) * 0.08))
+            }
+            Renderer.pencilStroke(Sketch.smooth(pts))
+        }
+    }
+}
+
 /// Hand-drawn shapes.
 enum Sketch {
+    /// A mouse-drawn line, thinned and smoothed. A single point makes a dot.
+    static func freehand(_ pts: [CGPoint]) -> NSBezierPath {
+        guard let f = pts.first else { return NSBezierPath() }
+        var kept = [f]
+        for q in pts.dropFirst() where hypot(q.x - kept.last!.x, q.y - kept.last!.y) >= 1.5 { kept.append(q) }
+        if let l = pts.last, kept.count > 1, l != kept.last! { kept.append(l) }
+        if kept.count == 1 {
+            let p = NSBezierPath(); p.move(to: f); p.line(to: CGPoint(x: f.x + 0.01, y: f.y)); return p
+        }
+        return smooth(kept)
+    }
+
+    /// A brushed-on rectangle of fluid with slightly uneven edges.
+    static func dab(x0: CGFloat, x1: CGFloat, top: CGFloat, bottom: CGFloat, seed: Int) -> NSBezierPath {
+        var pts: [CGPoint] = []
+        let steps = max(2, Int((x1 - x0) / 5))
+        let span: CGFloat = x1 - x0, mid: CGFloat = (top + bottom) / 2
+        func j(_ k: Int, _ salt: UInt64) -> CGFloat {
+            let r: CGFloat = noise(seed &* 977 &+ k, salt) - 0.5
+            return r * 1.3
+        }
+        func xAt(_ k: Int) -> CGFloat { x0 + span * CGFloat(k) / CGFloat(steps) }
+        for k in 0...steps { pts.append(CGPoint(x: xAt(k), y: top + j(k, 41))) }
+        pts.append(CGPoint(x: x1 + 1.6 + j(0, 42), y: mid))
+        for k in stride(from: steps, through: 0, by: -1) { pts.append(CGPoint(x: xAt(k), y: bottom + j(k, 43))) }
+        pts.append(CGPoint(x: x0 - 1.6 + j(1, 44), y: mid))
+        pts.append(pts[0]); pts.append(pts[1])
+        let path = smooth(pts)
+        path.close()
+        return path
+    }
+
     static func bounds(_ pts: [CGPoint]) -> CGRect {
         let xs = pts.map(\.x), ys = pts.map(\.y)
         return CGRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
@@ -428,14 +761,20 @@ enum Sketch {
 
 enum PDFMaker {
     static func make(_ ms: Manuscript, pageNotes: Bool, paperTone: Bool) -> Data {
-        let L = Layout(ms)
+        make([ms], title: ms.title, pageNotes: pageNotes, paperTone: paperTone)
+    }
+
+    /// One PDF of several typescripts, each starting on a fresh sheet.
+    static func make(_ list: [Manuscript], title: String, pageNotes: Bool, paperTone: Bool) -> Data {
         let data = NSMutableData()
         var box = CGRect(x: 0, y: 0, width: Page.width, height: Page.height)
-        let info: [CFString: Any] = [kCGPDFContextTitle: ms.title.isEmpty ? "Typescript" : ms.title,
+        let info: [CFString: Any] = [kCGPDFContextTitle: title.isEmpty ? "Typescript" : title,
                                      kCGPDFContextCreator: "Typewriter"]
         guard let consumer = CGDataConsumer(data: data as CFMutableData),
               let ctx = CGContext(consumer: consumer, mediaBox: &box, info as CFDictionary) else { return Data() }
         let opts = RenderOptions(pageNotes: pageNotes, paperTone: paperTone)
+        for ms in list {
+        let L = Layout(ms)
         for p in 0..<L.pageCount {
             ctx.beginPDFPage(nil)
             ctx.saveGState()
@@ -447,6 +786,7 @@ enum PDFMaker {
             NSGraphicsContext.restoreGraphicsState()
             ctx.restoreGState()
             ctx.endPDFPage()
+        }
         }
         ctx.closePDF()
         return data as Data

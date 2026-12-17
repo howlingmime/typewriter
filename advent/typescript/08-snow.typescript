@@ -1,0 +1,1714 @@
+{
+  "created" : "2026-12-08T16:15:00Z",
+  "draft" : 1,
+  "impressions" : [
+    {
+      "c" : "T",
+      "x" : false
+    },
+    {
+      "c" : "h",
+      "x" : false
+    },
+    {
+      "c" : "e",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "f",
+      "x" : false
+    },
+    {
+      "c" : "i",
+      "x" : false
+    },
+    {
+      "c" : "r",
+      "x" : false
+    },
+    {
+      "c" : "s",
+      "x" : false
+    },
+    {
+      "c" : "t",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "s",
+      "x" : false
+    },
+    {
+      "c" : "n",
+      "x" : false
+    },
+    {
+      "c" : "o",
+      "x" : false
+    },
+    {
+      "c" : "w",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "d",
+      "x" : false
+    },
+    {
+      "c" : "o",
+      "x" : false
+    },
+    {
+      "c" : "e",
+      "x" : false
+    },
+    {
+      "c" : "s",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "w",
+      "x" : false
+    },
+    {
+      "c" : "h",
+      "x" : false
+    },
+    {
+      "c" : "a",
+      "x" : false
+    },
+    {
+      "c" : "t",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "a",
+      "x" : false
+    },
+    {
+      "c" : "n",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "e",
+      "x" : false
+    },
+    {
+      "c" : "d",
+      "x" : false
+    },
+    {
+      "c" : "i",
+      "x" : false
+    },
+    {
+      "c" : "t",
+      "x" : false
+    },
+    {
+      "c" : "o",
+      "x" : false
+    },
+    {
+      "c" : "r",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "d",
+      "x" : false
+    },
+    {
+      "c" : "o",
+      "x" : false
+    },
+    {
+      "c" : "e",
+      "x" : false
+    },
+    {
+      "c" : "s",
+      "x" : false
+    },
+    {
+      "c" : ":",
+      "x" : false
+    },
+    {
+      "c" : "\n",
+      "x" : false
+    },
+    {
+      "c" : "t",
+      "x" : false
+    },
+    {
+      "c" : "a",
+      "x" : false
+    },
+    {
+      "c" : "k",
+      "x" : false
+    },
+    {
+      "c" : "e",
+      "x" : false
+    },
+    {
+      "c" : "s",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "o",
+      "x" : false
+    },
+    {
+      "c" : "u",
+      "x" : false
+    },
+    {
+      "c" : "t",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "t",
+      "x" : false
+    },
+    {
+      "c" : "h",
+      "x" : false
+    },
+    {
+      "c" : "e",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "a",
+      "x" : false
+    },
+    {
+      "c" : "d",
+      "x" : false
+    },
+    {
+      "c" : "j",
+      "x" : false
+    },
+    {
+      "c" : "e",
+      "x" : false
+    },
+    {
+      "c" : "c",
+      "x" : false
+    },
+    {
+      "c" : "t",
+      "x" : false
+    },
+    {
+      "c" : "i",
+      "x" : false
+    },
+    {
+      "c" : "v",
+      "x" : false
+    },
+    {
+      "c" : "e",
+      "x" : false
+    },
+    {
+      "c" : "s",
+      "x" : false
+    },
+    {
+      "c" : ",",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "t",
+      "x" : false
+    },
+    {
+      "c" : "h",
+      "x" : false
+    },
+    {
+      "c" : "e",
+      "x" : false
+    },
+    {
+      "c" : "n",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "t",
+      "x" : false
+    },
+    {
+      "c" : "h",
+      "x" : false
+    },
+    {
+      "c" : "e",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "p",
+      "x" : false
+    },
+    {
+      "c" : "a",
+      "x" : false
+    },
+    {
+      "c" : "t",
+      "x" : false
+    },
+    {
+      "c" : "h",
+      "x" : false
+    },
+    {
+      "c" : "s",
+      "x" : false
+    },
+    {
+      "c" : ",",
+      "x" : false
+    },
+    {
+      "c" : "\n",
+      "x" : false
+    },
+    {
+      "c" : "t",
+      "x" : false
+    },
+    {
+      "c" : "h",
+      "x" : false
+    },
+    {
+      "c" : "e",
+      "x" : false
+    },
+    {
+      "c" : "n",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "t",
+      "x" : false
+    },
+    {
+      "c" : "h",
+      "x" : false
+    },
+    {
+      "c" : "e",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "d",
+      "x" : false
+    },
+    {
+      "c" : "i",
+      "x" : false
+    },
+    {
+      "c" : "f",
+      "x" : false
+    },
+    {
+      "c" : "f",
+      "x" : false
+    },
+    {
+      "c" : "e",
+      "x" : false
+    },
+    {
+      "c" : "r",
+      "x" : false
+    },
+    {
+      "c" : "e",
+      "x" : false
+    },
+    {
+      "c" : "n",
+      "x" : false
+    },
+    {
+      "c" : "c",
+      "x" : false
+    },
+    {
+      "c" : "e",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "b",
+      "x" : false
+    },
+    {
+      "c" : "e",
+      "x" : false
+    },
+    {
+      "c" : "t",
+      "x" : false
+    },
+    {
+      "c" : "w",
+      "x" : false
+    },
+    {
+      "c" : "e",
+      "x" : false
+    },
+    {
+      "c" : "e",
+      "x" : false
+    },
+    {
+      "c" : "n",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "t",
+      "x" : false
+    },
+    {
+      "c" : "h",
+      "x" : false
+    },
+    {
+      "c" : "e",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "r",
+      "x" : false
+    },
+    {
+      "c" : "o",
+      "x" : false
+    },
+    {
+      "c" : "a",
+      "x" : false
+    },
+    {
+      "c" : "d",
+      "x" : false
+    },
+    {
+      "c" : "\n",
+      "x" : false
+    },
+    {
+      "c" : "a",
+      "x" : false
+    },
+    {
+      "c" : "n",
+      "x" : false
+    },
+    {
+      "c" : "d",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "t",
+      "x" : false
+    },
+    {
+      "c" : "h",
+      "x" : false
+    },
+    {
+      "c" : "e",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "p",
+      "x" : false
+    },
+    {
+      "c" : "l",
+      "x" : false
+    },
+    {
+      "c" : "a",
+      "x" : false
+    },
+    {
+      "c" : "c",
+      "x" : false
+    },
+    {
+      "c" : "e",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "t",
+      "x" : false
+    },
+    {
+      "c" : "h",
+      "x" : false
+    },
+    {
+      "c" : "e",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "r",
+      "x" : false
+    },
+    {
+      "c" : "o",
+      "x" : false
+    },
+    {
+      "c" : "a",
+      "x" : false
+    },
+    {
+      "c" : "d",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "w",
+      "x" : false
+    },
+    {
+      "c" : "a",
+      "x" : false
+    },
+    {
+      "c" : "s",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "g",
+      "x" : false
+    },
+    {
+      "c" : "o",
+      "x" : false
+    },
+    {
+      "c" : "i",
+      "x" : false
+    },
+    {
+      "c" : "n",
+      "x" : false
+    },
+    {
+      "c" : "g",
+      "x" : false
+    },
+    {
+      "c" : ".",
+      "x" : false
+    },
+    {
+      "c" : "\n",
+      "x" : false
+    },
+    {
+      "c" : "\n",
+      "x" : false
+    },
+    {
+      "c" : "I",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "s",
+      "x" : false
+    },
+    {
+      "c" : "t",
+      "x" : false
+    },
+    {
+      "c" : "o",
+      "x" : false
+    },
+    {
+      "c" : "o",
+      "x" : false
+    },
+    {
+      "c" : "d",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "a",
+      "x" : false
+    },
+    {
+      "c" : "t",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "t",
+      "x" : false
+    },
+    {
+      "c" : "h",
+      "x" : false
+    },
+    {
+      "c" : "e",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "w",
+      "x" : false
+    },
+    {
+      "c" : "i",
+      "x" : false
+    },
+    {
+      "c" : "n",
+      "x" : false
+    },
+    {
+      "c" : "d",
+      "x" : false
+    },
+    {
+      "c" : "o",
+      "x" : false
+    },
+    {
+      "c" : "w",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "w",
+      "x" : false
+    },
+    {
+      "c" : "i",
+      "x" : false
+    },
+    {
+      "c" : "t",
+      "x" : false
+    },
+    {
+      "c" : "h",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "m",
+      "x" : false
+    },
+    {
+      "c" : "y",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "c",
+      "x" : false
+    },
+    {
+      "c" : "o",
+      "x" : false
+    },
+    {
+      "c" : "f",
+      "x" : false
+    },
+    {
+      "c" : "f",
+      "x" : false
+    },
+    {
+      "c" : "e",
+      "x" : false
+    },
+    {
+      "c" : "e",
+      "x" : false
+    },
+    {
+      "c" : "\n",
+      "x" : false
+    },
+    {
+      "c" : "a",
+      "x" : false
+    },
+    {
+      "c" : "n",
+      "x" : false
+    },
+    {
+      "c" : "d",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "w",
+      "x" : false
+    },
+    {
+      "c" : "a",
+      "x" : false
+    },
+    {
+      "c" : "t",
+      "x" : false
+    },
+    {
+      "c" : "c",
+      "x" : false
+    },
+    {
+      "c" : "h",
+      "x" : false
+    },
+    {
+      "c" : "e",
+      "x" : false
+    },
+    {
+      "c" : "d",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "i",
+      "x" : false
+    },
+    {
+      "c" : "t",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "c",
+      "x" : false
+    },
+    {
+      "c" : "r",
+      "x" : false
+    },
+    {
+      "c" : "o",
+      "x" : false
+    },
+    {
+      "c" : "s",
+      "x" : false
+    },
+    {
+      "c" : "s",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "o",
+      "x" : false
+    },
+    {
+      "c" : "u",
+      "x" : false
+    },
+    {
+      "c" : "t",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "t",
+      "x" : false
+    },
+    {
+      "c" : "h",
+      "x" : false
+    },
+    {
+      "c" : "e",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "c",
+      "x" : false
+    },
+    {
+      "c" : "a",
+      "x" : false
+    },
+    {
+      "c" : "r",
+      "x" : false
+    },
+    {
+      "c" : ".",
+      "x" : false
+    },
+    {
+      "c" : "\n",
+      "x" : false
+    },
+    {
+      "c" : "\n",
+      "x" : false
+    },
+    {
+      "c" : "B",
+      "x" : false
+    },
+    {
+      "c" : "y",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "n",
+      "x" : false
+    },
+    {
+      "c" : "o",
+      "x" : false
+    },
+    {
+      "c" : "o",
+      "x" : false
+    },
+    {
+      "c" : "n",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "t",
+      "x" : false
+    },
+    {
+      "c" : "h",
+      "x" : false
+    },
+    {
+      "c" : "e",
+      "x" : false
+    },
+    {
+      "c" : "r",
+      "x" : false
+    },
+    {
+      "c" : "e",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "w",
+      "x" : false
+    },
+    {
+      "c" : "a",
+      "x" : false
+    },
+    {
+      "c" : "s",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "n",
+      "x" : false
+    },
+    {
+      "c" : "o",
+      "x" : false
+    },
+    {
+      "c" : "t",
+      "x" : false
+    },
+    {
+      "c" : "h",
+      "x" : false
+    },
+    {
+      "c" : "i",
+      "x" : false
+    },
+    {
+      "c" : "n",
+      "x" : false
+    },
+    {
+      "c" : "g",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "t",
+      "x" : false
+    },
+    {
+      "c" : "o",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "r",
+      "x" : false
+    },
+    {
+      "c" : "e",
+      "x" : false
+    },
+    {
+      "c" : "a",
+      "x" : false
+    },
+    {
+      "c" : "d",
+      "x" : false
+    },
+    {
+      "c" : "\n",
+      "x" : false
+    },
+    {
+      "c" : "e",
+      "x" : false
+    },
+    {
+      "c" : "x",
+      "x" : false
+    },
+    {
+      "c" : "c",
+      "x" : false
+    },
+    {
+      "c" : "e",
+      "x" : false
+    },
+    {
+      "c" : "p",
+      "x" : false
+    },
+    {
+      "c" : "t",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "a",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "s",
+      "x" : false
+    },
+    {
+      "c" : "i",
+      "x" : false
+    },
+    {
+      "c" : "n",
+      "x" : false
+    },
+    {
+      "c" : "g",
+      "x" : false
+    },
+    {
+      "c" : "l",
+      "x" : false
+    },
+    {
+      "c" : "e",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "f",
+      "x" : false
+    },
+    {
+      "c" : "o",
+      "x" : false
+    },
+    {
+      "c" : "x",
+      "x" : false
+    },
+    {
+      "c" : "'",
+      "x" : false
+    },
+    {
+      "c" : "s",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "l",
+      "x" : false
+    },
+    {
+      "c" : "i",
+      "x" : false
+    },
+    {
+      "c" : "n",
+      "x" : false
+    },
+    {
+      "c" : "e",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "o",
+      "x" : false
+    },
+    {
+      "c" : "f",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "t",
+      "x" : false
+    },
+    {
+      "c" : "y",
+      "x" : false
+    },
+    {
+      "c" : "p",
+      "x" : false
+    },
+    {
+      "c" : "e",
+      "x" : false
+    },
+    {
+      "c" : "\n",
+      "x" : false
+    },
+    {
+      "c" : "r",
+      "x" : false
+    },
+    {
+      "c" : "u",
+      "x" : false
+    },
+    {
+      "c" : "n",
+      "x" : false
+    },
+    {
+      "c" : "n",
+      "x" : false
+    },
+    {
+      "c" : "i",
+      "x" : false
+    },
+    {
+      "c" : "n",
+      "x" : false
+    },
+    {
+      "c" : "g",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "l",
+      "x" : false
+    },
+    {
+      "c" : "e",
+      "x" : false
+    },
+    {
+      "c" : "f",
+      "x" : false
+    },
+    {
+      "c" : "t",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "t",
+      "x" : false
+    },
+    {
+      "c" : "o",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "r",
+      "x" : false
+    },
+    {
+      "c" : "i",
+      "x" : false
+    },
+    {
+      "c" : "g",
+      "x" : false
+    },
+    {
+      "c" : "h",
+      "x" : false
+    },
+    {
+      "c" : "t",
+      "x" : false
+    },
+    {
+      "c" : ",",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "t",
+      "x" : false
+    },
+    {
+      "c" : "h",
+      "x" : false
+    },
+    {
+      "c" : "e",
+      "x" : false
+    },
+    {
+      "c" : "n",
+      "x" : false
+    },
+    {
+      "c" : "\n",
+      "x" : false
+    },
+    {
+      "c" : "s",
+      "x" : false
+    },
+    {
+      "c" : "t",
+      "x" : false
+    },
+    {
+      "c" : "o",
+      "x" : false
+    },
+    {
+      "c" : "p",
+      "x" : false
+    },
+    {
+      "c" : "p",
+      "x" : false
+    },
+    {
+      "c" : "i",
+      "x" : false
+    },
+    {
+      "c" : "n",
+      "x" : false
+    },
+    {
+      "c" : "g",
+      "x" : false
+    },
+    {
+      "c" : ",",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "m",
+      "x" : false
+    },
+    {
+      "c" : "i",
+      "x" : false
+    },
+    {
+      "c" : "d",
+      "x" : false
+    },
+    {
+      "c" : "-",
+      "x" : false
+    },
+    {
+      "c" : "s",
+      "x" : false
+    },
+    {
+      "c" : "e",
+      "x" : false
+    },
+    {
+      "c" : "n",
+      "x" : false
+    },
+    {
+      "c" : "t",
+      "x" : false
+    },
+    {
+      "c" : "e",
+      "x" : false
+    },
+    {
+      "c" : "n",
+      "x" : false
+    },
+    {
+      "c" : "c",
+      "x" : false
+    },
+    {
+      "c" : "e",
+      "x" : false
+    },
+    {
+      "c" : ",",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "a",
+      "x" : false
+    },
+    {
+      "c" : "t",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "t",
+      "x" : false
+    },
+    {
+      "c" : "h",
+      "x" : false
+    },
+    {
+      "c" : "e",
+      "x" : false
+    },
+    {
+      "c" : " ",
+      "x" : false
+    },
+    {
+      "c" : "h",
+      "x" : false
+    },
+    {
+      "c" : "e",
+      "x" : false
+    },
+    {
+      "c" : "d",
+      "x" : false
+    },
+    {
+      "c" : "g",
+      "x" : false
+    },
+    {
+      "c" : "e",
+      "x" : false
+    },
+    {
+      "c" : ".",
+      "x" : false
+    }
+  ],
+  "moves" : [
+    {
+      "dest" : 283,
+      "end" : 277,
+      "start" : 270
+    }
+  ],
+  "note" : "Box 12 · Folder 1 · item 8\n8 Dec 2026 at 08:15",
+  "notes" : [
+
+  ],
+  "overstrikes" : [
+    {
+      "a" : 55,
+      "c" : "n",
+      "col" : 19,
+      "dr" : 0,
+      "x" : false
+    },
+    {
+      "a" : 56,
+      "c" : "o",
+      "col" : 20,
+      "dr" : 0,
+      "x" : false
+    },
+    {
+      "a" : 57,
+      "c" : "u",
+      "col" : 21,
+      "dr" : 0,
+      "x" : false
+    },
+    {
+      "a" : 58,
+      "c" : "n",
+      "col" : 22,
+      "dr" : 0,
+      "x" : false
+    },
+    {
+      "a" : 59,
+      "c" : "s",
+      "col" : 23,
+      "dr" : 0,
+      "x" : false
+    },
+    {
+      "a" : 60,
+      "c" : "x",
+      "col" : 24,
+      "dr" : 0,
+      "x" : true
+    },
+    {
+      "a" : 61,
+      "c" : "x",
+      "col" : 25,
+      "dr" : 0,
+      "x" : true
+    },
+    {
+      "a" : 62,
+      "c" : "x",
+      "col" : 26,
+      "dr" : 0,
+      "x" : true
+    },
+    {
+      "a" : 63,
+      "c" : "x",
+      "col" : 27,
+      "dr" : 0,
+      "x" : true
+    },
+    {
+      "a" : 64,
+      "c" : "x",
+      "col" : 28,
+      "dr" : 0,
+      "x" : true
+    },
+    {
+      "a" : 92,
+      "c" : "l",
+      "col" : 14,
+      "dr" : 0,
+      "x" : false
+    },
+    {
+      "a" : 93,
+      "c" : "i",
+      "col" : 15,
+      "dr" : 0,
+      "x" : false
+    },
+    {
+      "a" : 94,
+      "c" : "n",
+      "col" : 16,
+      "dr" : 0,
+      "x" : false
+    },
+    {
+      "a" : 95,
+      "c" : "e",
+      "col" : 17,
+      "dr" : 0,
+      "x" : false
+    },
+    {
+      "a" : 96,
+      "c" : " ",
+      "col" : 18,
+      "dr" : 0,
+      "x" : false
+    },
+    {
+      "a" : 97,
+      "c" : "b",
+      "col" : 19,
+      "dr" : 0,
+      "x" : false
+    },
+    {
+      "a" : 98,
+      "c" : "e",
+      "col" : 20,
+      "dr" : 0,
+      "x" : false
+    },
+    {
+      "a" : 99,
+      "c" : "t",
+      "col" : 21,
+      "dr" : 0,
+      "x" : false
+    },
+    {
+      "a" : 100,
+      "c" : "w",
+      "col" : 22,
+      "dr" : 0,
+      "x" : false
+    },
+    {
+      "a" : 101,
+      "c" : "e",
+      "col" : 23,
+      "dr" : 0,
+      "x" : false
+    },
+    {
+      "a" : 102,
+      "c" : "e",
+      "col" : 24,
+      "dr" : 0,
+      "x" : false
+    },
+    {
+      "a" : 103,
+      "c" : "n",
+      "col" : 25,
+      "dr" : 0,
+      "x" : false
+    },
+    {
+      "a" : 207,
+      "c" : "w",
+      "col" : 20,
+      "dr" : 0,
+      "x" : false
+    },
+    {
+      "a" : 208,
+      "c" : "h",
+      "col" : 21,
+      "dr" : 0,
+      "x" : false
+    },
+    {
+      "a" : 209,
+      "c" : "i",
+      "col" : 22,
+      "dr" : 0,
+      "x" : false
+    },
+    {
+      "a" : 210,
+      "c" : "t",
+      "col" : 23,
+      "dr" : 0,
+      "x" : false
+    },
+    {
+      "a" : 211,
+      "c" : "e",
+      "col" : 24,
+      "dr" : 0,
+      "x" : false
+    },
+    {
+      "a" : 213,
+      "c" : "o",
+      "col" : 26,
+      "dr" : 0,
+      "x" : false
+    },
+    {
+      "a" : 214,
+      "c" : "u",
+      "col" : 27,
+      "dr" : 0,
+      "x" : false
+    },
+    {
+      "a" : 215,
+      "c" : "t",
+      "col" : 28,
+      "dr" : 0,
+      "x" : false
+    }
+  ],
+  "scribbles" : [
+    {
+      "a" : 303,
+      "dr" : 0,
+      "pts" : [
+        164.1,
+        2.7,
+        173.8,
+        2.8,
+        183.5,
+        3.6,
+        193.2,
+        4.1,
+        202.9,
+        3.6,
+        212.7,
+        4.3,
+        222.4,
+        4.4,
+        232.1,
+        3.8,
+        241.8,
+        4.4,
+        251.5,
+        4.4,
+        261.2,
+        4.6
+      ],
+      "w" : 1
+    }
+  ],
+  "title" : "Snow",
+  "whiteouts" : [
+    {
+      "end" : 110,
+      "n" : 110,
+      "o" : 10,
+      "s" : 0,
+      "start" : 92
+    }
+  ]
+}
