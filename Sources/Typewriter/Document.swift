@@ -238,6 +238,8 @@ final class TypescriptDocument: NSDocument, NSWindowDelegate {
         let flip: (Bool?) -> Bool? = { $0 == true ? nil : true }
         switch key {
         case "machine": o.machine = val.isEmpty ? nil : val
+        case "typewriter": o.typewriter = val.isEmpty ? nil : val
+        case "ribbon": o.ribbon = val.isEmpty ? nil : val
         case "paper": o.paper = val.isEmpty ? nil : val
         case "correction": o.correction = val.isEmpty ? nil : val
         case "pen": o.pen = val.isEmpty ? nil : val
@@ -267,6 +269,8 @@ final class TypescriptDocument: NSDocument, NSWindowDelegate {
         let val = kv.count > 1 ? kv[1] : ""
         switch kv[0] {
         case "machine": return (o.machine ?? "") == val
+        case "typewriter": return (o.typewriter ?? "") == val
+        case "ribbon": return (o.ribbon ?? "") == val
         case "paper": return (o.paper ?? "") == val
         case "correction": return (o.correction ?? "") == val
         case "pen": return (o.pen ?? "") == val

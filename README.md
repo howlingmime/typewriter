@@ -35,8 +35,13 @@ A stream-of-consciousness typewriter for macOS. The carriage only goes forward.
 Everything here is off by default, so a typescript looks exactly as before unless you choose otherwise. Per-typescript settings are saved in the file:
 
 - **Typescript menu:**
-  - Machine: Clean, Worn, or Quirky (dropped "e", raised "t", heavy "o", light "a").
-  - Ribbon Wears Down, with Tools → Change Ribbon for a fresh one.
+  - Typewriter, each with its own typeface and imprint:
+    - Standard Manual (the default).
+    - Portable: thin Courier, type bars that bounce, keys that land unevenly so one side of a letter prints fainter.
+    - Office Electric: a sans, Letter Gothic–like face, crisp, dead even and black.
+    - Heavy Office: condensed slab type, ink spread, double strikes and the odd filled-in "e" or "o".
+  - Condition: Clean, Worn, or Quirky (dropped "e", raised "t", heavy "o", light "a").
+  - Ribbon: Old (pale and threadbare, the fabric weave showing in the letters), Standard, or New (black and inky, counters filling in now and then). Ribbon Wears Down is in the same submenu, with Tools → Change Ribbon for a fresh one.
   - Key Pressure Shows: quick keys print darker, hesitant keys print faint.
   - Sheet Went in Crooked.
   - Paper: Bond, Onionskin (the next sheet shows through), or Yellow Legal.
@@ -67,7 +72,7 @@ Everything here is off by default, so a typescript looks exactly as before unles
   - Archive stamp on the first page.
   - Booklet: two pages to a sheet, ordered for folding.
 
-Markdown front matter can set the same options: `machine`, `ribbon: wear`, `pressure`, `crooked`, `paper`, `age`, `correction`, `pen`, `smudge`, `page-numbers` and `markup: auto`. In the body, `==red==` types on the red half of the ribbon, and `{{@note}}` is a note by the second editor.
+Markdown front matter can set the same options: `typewriter` (portable, electric, office), `machine`, `ribbon` (old or new, plus wear, e.g. `ribbon: new, wear`), `pressure`, `crooked`, `paper`, `age`, `correction`, `pen`, `smudge`, `page-numbers` and `markup: auto`. In the body, `==red==` types on the red half of the ribbon, and `{{@note}}` is a note by the second editor.
 
 On the command line, `--import` and `--collect` also take `--carbon`, `--scan`, `--stamp`, `--booklet`, `--no-editor`, `--markup`, `--md out.md`, `--png dir` and `--history`.
 

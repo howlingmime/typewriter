@@ -29,7 +29,8 @@ import CoreGraphics
 ///     {{@note}}       a note by the second editor (blue pencil, another hand); also {{>@…}}, {{<@…}}
 ///
 /// Front matter can also set how the typescript was made: machine (worn,
-/// quirky), ribbon (wear), pressure, crooked, paper (onionskin, legal),
+/// quirky), typewriter (portable, electric, office), ribbon (old or new, and/or
+/// wear, e.g. "new, wear"), pressure, crooked, paper (onionskin, legal),
 /// age (0–1), correction (tape, liftoff), pen (fountain, ballpoint, felt),
 /// smudge, page-numbers; and `markup: auto` adds plausible corrections.
 ///
@@ -73,7 +74,10 @@ enum MarkdownImport {
         ms.options.correction = meta["correction"].flatMap { ["tape", "liftoff"].contains($0) ? $0 : nil }
         ms.options.pen = meta["pen"].flatMap { ["fountain", "ballpoint", "felt"].contains($0) ? $0 : nil }
         ms.options.age = meta["age"].flatMap(Double.init).flatMap { $0 > 0 ? min(1, $0) : nil }
-        ms.options.ribbonWear = yes("ribbon")
+        let ribbon = (meta["ribbon"] ?? "").lowercased().split(whereSeparator: { $0 == "," || $0 == " " }).map(String.init)
+        ms.options.ribbonWear = ribbon.contains("wear") || yes("ribbon") == true ? true : nil
+        ms.options.ribbon = ribbon.first { $0 == "old" || $0 == "new" }
+        ms.options.typewriter = meta["typewriter"].flatMap { ["portable", "electric", "office"].contains($0) ? $0 : nil }
         ms.options.keyPressure = yes("pressure")
         ms.options.crooked = yes("crooked")
         ms.options.smudge = yes("smudge")

@@ -195,11 +195,11 @@ enum Renderer {
             // The sheet beneath, typed the other way round, faintly through the paper.
             ctx.saveGState()
             ctx.translateBy(x: Page.width, y: 0); ctx.scaleBy(x: -1, y: 1)
-            let ghost: [NSAttributedString.Key: Any] = [.font: Ink.typeFont, .foregroundColor: NSColor(white: 0.2, alpha: 0.045)]
+            let ghost: [NSAttributedString.Key: Any] = [.font: TypeStyle.current, .foregroundColor: NSColor(white: 0.2, alpha: 0.045)]
             for (i, sl) in L.slots.enumerated() where sl.page == p + 1 {
                 let c = ms.impressions[i].c
                 guard c != " " && c != "\n" else { continue }
-                NSAttributedString(string: c, attributes: ghost).draw(at: NSPoint(x: Page.x(sl.col), y: Page.baseline(sl.row) - Ink.typeFont.ascender))
+                NSAttributedString(string: c, attributes: ghost).draw(at: NSPoint(x: Page.x(sl.col), y: Page.baseline(sl.row) - TypeStyle.current.ascender))
             }
             ctx.restoreGState()
         }
@@ -285,6 +285,10 @@ enum Renderer {
         if lk.o.keyPressure == true, let p = pressure {
             let pp = CGFloat(p)
             alpha *= min(1, 0.45 + 0.55 * pp); g = min(0.6, g + max(0, 1 - pp) * 0.2)
+        }
+        if lk.o.typewriter != nil || lk.o.ribbon != nil {
+            strikeStyled(ch, x: x, baseline: baseline, seed: seed, g: g, alpha: alpha, dx: dx, dy: dy, doubleInk: doubleInk, red: red)
+            return
         }
         var color = NSColor(srgbRed: g, green: max(0, g - 0.008), blue: max(0, g - 0.016), alpha: alpha)
         if red { color = NSColor(srgbRed: 0.68 + g * 0.3, green: 0.12 + g * 0.2, blue: 0.10 + g * 0.2, alpha: alpha) }
@@ -604,12 +608,12 @@ enum Renderer {
                 paper.setFill()
                 NSRect(x: Page.x(l) - 0.5, y: b0 - 10, width: Page.x(r + 1) - Page.x(l) + 1, height: 13.5).fill()
                 // the pressed-in shapes of the lifted letters
-                let ghost: [NSAttributedString.Key: Any] = [.font: Ink.typeFont, .foregroundColor: NSColor(white: 0.25, alpha: 0.075)]
+                let ghost: [NSAttributedString.Key: Any] = [.font: TypeStyle.current, .foregroundColor: NSColor(white: 0.25, alpha: 0.075)]
                 for i in a..<n where L.slots[i].page == p && L.slots[i].row == row {
                     let c = ms.impressions[i].c
                     guard c != " " && c != "\n" else { continue }
                     NSAttributedString(string: c, attributes: ghost)
-                        .draw(at: NSPoint(x: Page.x(L.slots[i].col) + 0.2, y: b0 - Ink.typeFont.ascender + 0.2))
+                        .draw(at: NSPoint(x: Page.x(L.slots[i].col) + 0.2, y: b0 - TypeStyle.current.ascender + 0.2))
                 }
             }
         }

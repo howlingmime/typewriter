@@ -107,15 +107,19 @@ enum MarkdownExport {
         var head = "---\ntitle: \(ms.title)\ndate: \(f.string(from: ms.created))\ndraft: \(ms.draft)\n"
         if let note = ms.note { head += "note: " + note.replacingOccurrences(of: "\n", with: " / ") + "\n" }
         let o = ms.options
-        for (k, v) in [("machine", o.machine), ("paper", o.paper), ("correction", o.correction), ("pen", o.pen)] {
+        for (k, v) in [("typewriter", o.typewriter), ("machine", o.machine), ("paper", o.paper), ("correction", o.correction), ("pen", o.pen)] {
             if let v { head += "\(k): \(v)\n" }
         }
         if let a = o.age { head += "age: \(a)\n" }
-        for (k, v) in [("ribbon", o.ribbonWear == true ? "wear" : nil), ("pressure", o.keyPressure == true ? "yes" : nil),
+        for (k, v) in [("ribbon", [o.ribbon, o.ribbonWear == true ? "wear" : nil].compactMap { $0 }.joined(separator: ", ").nilIfEmpty), ("pressure", o.keyPressure == true ? "yes" : nil),
                        ("crooked", o.crooked == true ? "yes" : nil), ("smudge", o.smudge == true ? "yes" : nil),
                        ("page-numbers", o.pageNumbers == true ? "yes" : nil)] {
             if let v { head += "\(k): \(v)\n" }
         }
         return head + "---\n\n" + body + "\n"
     }
+}
+
+private extension String {
+    var nilIfEmpty: String? { isEmpty ? nil : self }
 }

@@ -13,7 +13,8 @@ ribbon and the second editor's notes, but not the other options.
 - [built] **Ribbon wear.** The ribbon fades over a long session and darkens when it's
   changed (File → Change Ribbon). Letters near the end of a page are paler than
   at the top. Old typescripts keep the ribbon they were typed with.
-  → Typescript → Ribbon Wears Down; Tools → Change Ribbon.
+  → Typescript → Ribbon → Ribbon Wears Down; Tools → Change Ribbon. Typescript →
+  Ribbon also starts it Old (pale, threadbare) or New (black, inky).
 - [built] **Red half of the ribbon.** A key toggles the bichrome ribbon to red, for
   headings, totals, or a line typed in anger (see "Ribbon", 10 Dec).
   → Tools → Red Ribbon (⌘R); `==text==` in Markdown.
@@ -21,7 +22,8 @@ ribbon and the second editor's notes, but not the other options.
   that stay with it: a dropped "e", a raised "t", a sticky shift that capitalises
   half a letter, a misaligned "o" that punches through. Courier, Pica or Elite
   type, 10 or 12 pitch.
-  → Typescript → Machine → Worn / Quirky. No other typefaces or pitches yet.
+  → Typescript → Typewriter (Standard Manual, Portable, Office Electric, Heavy Office)
+  and Typescript → Condition (Worn / Quirky). No 10/12 pitch choice yet.
 - [built] **Key pressure.** Type faster and the letters print harder and darker. A
   hesitant key prints faint. The ink would record how the writing went.
   → Typescript → Key Pressure Shows.

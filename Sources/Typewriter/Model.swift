@@ -79,6 +79,8 @@ struct Note: Codable, Equatable {
 /// and pen. Everything nil means the original look.
 struct Options: Codable, Equatable {
     var machine: String? = nil      // nil clean · "worn" · "quirky"
+    var typewriter: String? = nil   // nil standard manual · "portable" · "electric" · "office"
+    var ribbon: String? = nil       // nil standard · "old" (pale) · "new" (heavy)
     var ribbonWear: Bool? = nil     // the ribbon fades as it's used
     var keyPressure: Bool? = nil    // ink follows how hard keys were struck
     var crooked: Bool? = nil        // the sheet went in slightly askew

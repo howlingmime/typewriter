@@ -151,8 +151,11 @@ func buildMenu() -> NSMenu {
         return host
     }
     sub("Typescript", [
-        group("Machine", [opt("Clean", "machine="), opt("Worn", "machine=worn"), opt("Quirky (dropped e, raised t, heavy o…)", "machine=quirky")]),
-        opt("Ribbon Wears Down", "ribbonWear"),
+        group("Typewriter", [opt("Standard Manual", "typewriter="), opt("Portable (thin, bouncy)", "typewriter=portable"),
+                             opt("Office Electric (crisp, even)", "typewriter=electric"), opt("Heavy Office (slab, inky)", "typewriter=office")]),
+        group("Condition", [opt("Clean", "machine="), opt("Worn", "machine=worn"), opt("Quirky (dropped e, raised t, heavy o…)", "machine=quirky")]),
+        group("Ribbon", [opt("Old (pale, threadbare)", "ribbon=old"), opt("Standard", "ribbon="), opt("New (black, inky)", "ribbon=new"),
+                         sep(), opt("Ribbon Wears Down", "ribbonWear")]),
         opt("Key Pressure Shows", "keyPressure"),
         opt("Sheet Went in Crooked", "crooked"),
         sep(),
