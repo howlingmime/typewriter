@@ -25,6 +25,13 @@ import CoreGraphics
 ///     {{<note}}       a note in the left margin, by this line
 ///     [[1:passage]]   the passage circled in pencil …
 ///     ^1              … and an arrow drawn to here
+///     ==words==       typed on the red half of the ribbon
+///     {{@note}}       a note by the second editor (blue pencil, another hand); also {{>@…}}, {{<@…}}
+///
+/// Front matter can also set how the typescript was made: machine (worn,
+/// quirky), ribbon (wear), pressure, crooked, paper (onionskin, legal),
+/// age (0–1), correction (tape, liftoff), pen (fountain, ballpoint, felt),
+/// smudge, page-numbers; and `markup: auto` adds plausible corrections.
 ///
 /// A whiteout replacement longer than the word it covers runs past the patch
 /// (the typist had left room). An overtype (`|`) replacement that's longer
@@ -32,7 +39,7 @@ import CoreGraphics
 enum MarkdownImport {
     struct Result { var ms: Manuscript; var warnings: [String] }
 
-    static func parse(_ source: String, fallbackTitle: String = "") -> Result {
+    static func parse(_ source: String, fallbackTitle: String = "", autoMarkup: Bool = false) -> Result {
         var ms = Manuscript()
         var warnings: [String] = []
         var body = source.replacingOccurrences(of: "\r\n", with: "\n")
@@ -60,6 +67,18 @@ enum MarkdownImport {
         body = lines.map { $0.replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression) }.joined(separator: "\n")
 
         ms.title = meta["title"] ?? fallbackTitle
+        let yes = { (k: String) in ["yes", "true", "on", "1", "wear"].contains((meta[k] ?? "").lowercased()) ? true : nil as Bool? }
+        ms.options.machine = meta["machine"].flatMap { ["worn", "quirky"].contains($0) ? $0 : nil }
+        ms.options.paper = meta["paper"].flatMap { ["onionskin", "legal"].contains($0) ? $0 : nil }
+        ms.options.correction = meta["correction"].flatMap { ["tape", "liftoff"].contains($0) ? $0 : nil }
+        ms.options.pen = meta["pen"].flatMap { ["fountain", "ballpoint", "felt"].contains($0) ? $0 : nil }
+        ms.options.age = meta["age"].flatMap(Double.init).flatMap { $0 > 0 ? min(1, $0) : nil }
+        ms.options.ribbonWear = yes("ribbon")
+        ms.options.keyPressure = yes("pressure")
+        ms.options.crooked = yes("crooked")
+        ms.options.smudge = yes("smudge")
+        ms.options.pageNumbers = yes("page-numbers")
+        if (meta["markup"] ?? "").lowercased() == "auto" || autoMarkup { body = markUp(body, seed: ms.title.utf8.reduce(7) { $0 &* 31 &+ Int($1) }) }
         ms.draft = Int(meta["draft"] ?? "") ?? 1
         if let d = meta["date"] {
             let f = DateFormatter()
@@ -76,7 +95,7 @@ enum MarkdownImport {
         }
 
         // Body
-        let pattern = #"\{\{([<>]?)(.*?)\}\}|\{([^{}|~/]*)([|~/])([^{}]*)\}|~~(.+?)~~|__(.+?)__|\[\[(\d+):|\]\]|\^(\d+)"#
+        let pattern = #"==(.+?)==|\{\{([<>]?)(.*?)\}\}|\{([^{}|~/]*)([|~/])([^{}]*)\}|~~(.+?)~~|__(.+?)__|\[\[(\d+):|\]\]|\^(\d+)"#
         let re = try! NSRegularExpression(pattern: pattern, options: [])
         let nextWord = try! NSRegularExpression(pattern: #" [^\s{}\[\]^_~]+"#, options: [])
         let ns = body as NSString
@@ -90,13 +109,15 @@ enum MarkdownImport {
         for m in re.matches(in: body, range: NSRange(location: 0, length: ns.length)) {
             if m.range.location > at { ms.type(ns.substring(with: NSRange(location: at, length: m.range.location - at))) }
             at = m.range.location + m.range.length
-            if let text = group(m, 2), m.range(at: 2).location != NSNotFound, group(m, 1) != nil {
-                pencilNote(&ms, text: text, side: group(m, 1)!)
-            } else if var first = group(m, 3), let op = group(m, 4), var final = group(m, 5) {
+            if let red = group(m, 1) {
+                ms.type(red, red: true)
+            } else if let text = group(m, 3), m.range(at: 3).location != NSNotFound, group(m, 2) != nil {
+                pencilNote(&ms, text: text, side: group(m, 2)!)
+            } else if var first = group(m, 4), let op = group(m, 5), var final = group(m, 6) {
                 // A short word typed on a long patch of fluid leaves room, and now and
                 // then the typist carried on into it: the next word (or two) whited
                 // out along with it and typed again on the dried patch.
-                if op == "/", Manuscript.typewriterize(final).count < Manuscript.typewriterize(first).count,
+                if op == "/", !first.contains(" "), Manuscript.typewriterize(final).count < Manuscript.typewriterize(first).count,
                    noise(ms.impressions.count, 501) > 0.4 {
                     let words = noise(ms.impressions.count, 502) > 0.75 ? 2 : 1
                     for _ in 0..<words {
@@ -106,17 +127,17 @@ enum MarkdownImport {
                     }
                 }
                 correct(&ms, first, op, final, &warnings)
-            } else if let struck = group(m, 6) {
+            } else if let struck = group(m, 7) {
                 correct(&ms, struck, "~", "", &warnings)
-            } else if let under = group(m, 7) {
+            } else if let under = group(m, 8) {
                 let start = ms.impressions.count
                 ms.type(under)
                 underline(&ms, start..<ms.impressions.count)
-            } else if let id = group(m, 8) {
+            } else if let id = group(m, 9) {
                 open.append((Int(id) ?? 0, ms.impressions.count))
             } else if ns.substring(with: m.range) == "]]" {
                 if let o = open.popLast() { circles[o.id] = o.start..<ms.impressions.count }
-            } else if let id = group(m, 9) {
+            } else if let id = group(m, 10) {
                 dests[Int(id) ?? 0] = ms.impressions.count
             }
         }
@@ -137,6 +158,46 @@ enum MarkdownImport {
             }
         }
         return Result(ms: ms, warnings: warnings)
+    }
+
+    // MARK: an editorial pass for clean text
+
+    /// Adds the kind of history a typed and revised page has: a typo caught and
+    /// x'd out, a word typed twice, an underline, a query in the margin. Only
+    /// touches lines that carry no markup of their own. The words read the same.
+    static func markUp(_ body: String, seed: Int) -> String {
+        let marked = CharacterSet(charactersIn: "{}[]^_~=")
+        let word = try! NSRegularExpression(pattern: "[A-Za-z]{4,}")
+        var out: [String] = []
+        for (li, line) in body.components(separatedBy: "\n").enumerated() {
+            guard !line.isEmpty, line.rangeOfCharacter(from: marked) == nil else { out.append(line); continue }
+            let ns = line as NSString
+            var result = "", at = 0, changed = 0
+            for (wi, m) in word.matches(in: line, range: NSRange(location: 0, length: ns.length)).enumerated() {
+                let w = ns.substring(with: m.range)
+                let r = noise(seed &+ li &* 131 &+ wi, 801)
+                var rep: String? = nil
+                if changed < 1 {
+                    if r < 0.1 {
+                        var c = Array(w); let k = 1 + Int(noise(seed &+ li &+ wi, 802) * CGFloat(c.count - 2))
+                        if k + 1 < c.count && c[k] != c[k + 1] { c.swapAt(k, k + 1); rep = "{\(String(c))~\(w)}" }
+                    } else if r < 0.15 { rep = "~~\(w) ~~\(w)" }               // typed twice, the first x'd
+                    else if r < 0.19 { rep = "__\(w)__" }
+                    else if r < 0.23 {                                          // a smudged letter: fluid, then the word again
+                        var c = Array(w); let k = Int(noise(seed &+ li &+ wi, 804) * CGFloat(c.count))
+                        c[k] = c[k] == "e" ? "c" : "e"
+                        rep = "{\(String(c))/\(w)}"
+                    }
+                }
+                guard let rep else { continue }
+                result += ns.substring(with: NSRange(location: at, length: m.range.location - at)) + rep
+                at = m.range.location + m.range.length; changed += 1
+            }
+            result += ns.substring(from: at)
+            if noise(seed &+ li, 803) < 0.1 { result += ["{{>?}}", "{{>@?}}", "{{>@query}}"][Int(noise(seed &+ li, 805) * 3)] }
+            out.append(result)
+        }
+        return out.joined(separator: "\n")
     }
 
     // MARK: hand corrections
@@ -206,7 +267,11 @@ enum MarkdownImport {
         }
     }
 
-    static func pencilNote(_ ms: inout Manuscript, text: String, side: String) {
+    static func pencilNote(_ ms: inout Manuscript, text raw: String, side: String) {
+        let editor = raw.hasPrefix("@")
+        let text = editor ? String(raw.dropFirst()) : raw
+        let count = ms.notes.count
+        defer { if editor { for k in count..<ms.notes.count { ms.notes[k].hand = 1 } } }
         let L = Layout(ms)
         // The last thing typed (skipping trailing spaces), and the start of its word.
         var i = ms.impressions.count - 1

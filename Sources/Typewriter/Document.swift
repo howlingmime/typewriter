@@ -91,6 +91,8 @@ final class TypescriptDocument: NSDocument, NSWindowDelegate {
 
     func windowWillReturnUndoManager(_ window: NSWindow) -> UndoManager? { undoManager }
 
+    func refreshFooter() { updateFooter() }
+
     private func updateFooter() {
         guard let pv = pageView else { return }
         if ms.pendingMoveIndex != nil {
@@ -111,13 +113,25 @@ final class TypescriptDocument: NSDocument, NSWindowDelegate {
             hint?.stringValue = "Keep typing. Backspace x's out. Arrows move the carriage. Select and ⌘X to circle, ⌘V to place."
         }
         let words = ms.wordCount
-        tally?.stringValue = "\(words) word\(words == 1 ? "" : "s") · p. \(pv.layoutCache.end.page + 1) of \(pv.layoutCache.pageCount)"
+        var t = "\(words) word\(words == 1 ? "" : "s")"
+        if Prefs.detailedTally {
+            let c = ms.corrections
+            t += " · \(c.struck) struck · \(c.whiteouts) whiteout\(c.whiteouts == 1 ? "" : "s") · \(c.notes) note\(c.notes == 1 ? "" : "s")"
+        }
+        t += " · p. \(pv.layoutCache.end.page + 1) of \(pv.layoutCache.pageCount)"
+        if pv.redRibbon { t = "red ribbon · " + t }
+        if let end = sittingEnds {
+            let left = max(0, Int(end.timeIntervalSinceNow))
+            t = String(format: "⏱ %d:%02d · ", left / 60, left % 60) + t
+        }
+        if pv.locked { t = "sitting over · " + t }
+        tally?.stringValue = t
     }
 
     // MARK: edits
 
-    func typeText(_ s: String) {
-        ms.type(s)
+    func typeText(_ s: String, red: Bool = false, pressure: Double? = nil) {
+        ms.type(s, red: red, pressure: pressure)
         updateChangeCount(.changeDone)
         pageView?.afterTyping()
     }
@@ -127,10 +141,10 @@ final class TypescriptDocument: NSDocument, NSWindowDelegate {
         pageView?.afterTyping()
     }
 
-    func overstrike(_ c: String, at pos: Slot, x: Bool) {
+    func overstrike(_ c: String, at pos: Slot, x: Bool, red: Bool = false) {
         let L = pageView?.layoutCache ?? Layout(ms)
         let (a, dr) = L.anchor(for: pos)
-        ms.overstrikes.append(Overstrike(a: a, dr: dr, col: pos.col, c: c, x: x))
+        ms.overstrikes.append(Overstrike(a: a, dr: dr, col: pos.col, c: c, x: x, r: red ? true : nil))
         updateChangeCount(.changeDone)
     }
 
@@ -213,6 +227,131 @@ final class TypescriptDocument: NSDocument, NSWindowDelegate {
         registerMovesUndo(before, name: name)
     }
 
+    // MARK: options (Typescript menu)
+
+    /// Menu items carry "key=value" (or a bare key for an on/off option).
+    @objc func setOption(_ sender: Any?) {
+        guard let item = sender as? NSMenuItem, let spec = item.representedObject as? String else { return }
+        var o = ms.options
+        let kv = spec.split(separator: "=", maxSplits: 1).map(String.init)
+        let key = kv[0], val = kv.count > 1 ? kv[1] : ""
+        let flip: (Bool?) -> Bool? = { $0 == true ? nil : true }
+        switch key {
+        case "machine": o.machine = val.isEmpty ? nil : val
+        case "paper": o.paper = val.isEmpty ? nil : val
+        case "correction": o.correction = val.isEmpty ? nil : val
+        case "pen": o.pen = val.isEmpty ? nil : val
+        case "age": o.age = Double(val).flatMap { $0 > 0 ? $0 : nil }
+        case "ribbonWear": o.ribbonWear = flip(o.ribbonWear)
+        case "keyPressure": o.keyPressure = flip(o.keyPressure)
+        case "crooked": o.crooked = flip(o.crooked)
+        case "smudge": o.smudge = flip(o.smudge)
+        case "pageNumbers": o.pageNumbers = flip(o.pageNumbers)
+        default: return
+        }
+        setOptions(o, name: item.title)
+    }
+
+    private func setOptions(_ o: Options, name: String) {
+        let before = ms.options
+        ms.options = o
+        undoManager?.registerUndo(withTarget: self) { $0.setOptions(before, name: name) }
+        undoManager?.setActionName(name)
+        updateChangeCount(.changeDone)
+        pageView?.relayout()
+    }
+
+    private func optionIsOn(_ spec: String) -> Bool {
+        let o = ms.options
+        let kv = spec.split(separator: "=", maxSplits: 1).map(String.init)
+        let val = kv.count > 1 ? kv[1] : ""
+        switch kv[0] {
+        case "machine": return (o.machine ?? "") == val
+        case "paper": return (o.paper ?? "") == val
+        case "correction": return (o.correction ?? "") == val
+        case "pen": return (o.pen ?? "") == val
+        case "age": return abs((o.age ?? 0) - (Double(val) ?? 0)) < 0.01
+        case "ribbonWear": return o.ribbonWear == true
+        case "keyPressure": return o.keyPressure == true
+        case "crooked": return o.crooked == true
+        case "smudge": return o.smudge == true
+        case "pageNumbers": return o.pageNumbers == true
+        default: return false
+        }
+    }
+
+    @objc func changeRibbon(_ sender: Any?) {
+        let at = ms.impressions.count
+        ms.ribbonChanges.append(at)
+        registerMarkUndo(name: "Change Ribbon") { $0.ms.ribbonChanges.removeAll { $0 == at } } redo: { $0.ms.ribbonChanges.append(at) }
+    }
+
+    @objc func typeEndMark(_ sender: Any?) {
+        let mark = "-30-"
+        let pad = max(0, (Page.cols - mark.count) / 2 - Page.indent)
+        typeText("\n\n" + String(repeating: " ", count: pad) + mark)
+    }
+
+    /// The clean copy typed fresh as the next draft, in a new window. This draft stays as it is.
+    @objc func retypeAsNextDraft(_ sender: Any?) {
+        var next = Manuscript()
+        next.title = ms.title
+        next.draft = ms.draft + 1
+        next.options = ms.options
+        next.type(ms.cleanText())
+        let doc = TypescriptDocument()
+        doc.ms = next
+        NSDocumentController.shared.addDocument(doc)
+        doc.makeWindowControllers()
+        doc.showWindows()
+        doc.updateChangeCount(.changeDone)
+    }
+
+    // MARK: timed sitting
+
+    private var sittingEnds: Date?
+    private var sittingTimer: Timer?
+
+    @objc func timedSitting(_ sender: Any?) {
+        guard let win = windowForSheet else { return }
+        if sittingEnds != nil || pageView?.locked == true {
+            sittingTimer?.invalidate(); sittingTimer = nil; sittingEnds = nil
+            pageView?.locked = false
+            updateFooter()
+            return
+        }
+        let alert = NSAlert()
+        alert.messageText = "Timed Sitting"
+        alert.informativeText = "When the timer rings the sheet comes out of the machine, finished or not. Choose Timed Sitting again to put it back."
+        let field = NSTextField(string: "15")
+        field.frame = NSRect(x: 0, y: 0, width: 80, height: 24)
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Start")
+        alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: win) { [weak self] resp in
+            guard let self, resp == .alertFirstButtonReturn, let mins = Double(field.stringValue), mins > 0 else { return }
+            self.sittingEnds = Date().addingTimeInterval(mins * 60)
+            self.sittingTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+                guard let self, let end = self.sittingEnds else { return }
+                self.updateFooter()
+                if end.timeIntervalSinceNow <= 0 { self.endSitting(minutes: Int(mins)) }
+            }
+            self.pageView?.window?.makeFirstResponder(self.pageView)
+        }
+    }
+
+    private func endSitting(minutes: Int) {
+        sittingTimer?.invalidate(); sittingTimer = nil; sittingEnds = nil
+        NSSound(named: "Glass")?.play()
+        if let last = ms.impressions.indices.last {
+            ms.notes.append(Note(a: last, dr: 0, x: Double(Page.x(Page.cols) - 40), dy: 22,
+                                 text: "time · \(minutes) min", size: 16, rot: -3))
+            updateChangeCount(.changeDone)
+        }
+        pageView?.locked = true
+        pageView?.relayout()
+    }
+
     // MARK: commands
 
     @objc func togglePageNotes(_ sender: Any?) {
@@ -221,6 +360,14 @@ final class TypescriptDocument: NSDocument, NSWindowDelegate {
     }
 
     override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
+        if item.action == #selector(setOption(_:)), let spec = (item as? NSMenuItem)?.representedObject as? String {
+            (item as? NSMenuItem)?.state = optionIsOn(spec) ? .on : .off
+            return true
+        }
+        if item.action == #selector(timedSitting(_:)) {
+            (item as? NSMenuItem)?.title = sittingEnds != nil ? "End Timed Sitting" : pageView?.locked == true ? "Put the Sheet Back" : "Timed Sitting…"
+            return true
+        }
         if item.action == #selector(togglePageNotes(_:)) {
             (item as? NSMenuItem)?.state = Prefs.showPageNotes ? .on : .off
             return true
@@ -245,7 +392,14 @@ final class TypescriptDocument: NSDocument, NSWindowDelegate {
         notes.state = Prefs.showPageNotes ? .on : .off
         let tone = NSButton(checkboxWithTitle: "Paper tone", target: nil, action: nil)
         tone.state = Prefs.paperTone ? .on : .off
-        let stack = NSStackView(views: [notes, tone])
+        let editor = NSButton(checkboxWithTitle: "Second editor's marks (blue pencil)", target: nil, action: nil)
+        editor.state = .on
+        let carbon = NSButton(checkboxWithTitle: "Carbon copy instead of the top sheet", target: nil, action: nil)
+        let scan = NSButton(checkboxWithTitle: "As scanned (skew, speckle, colour bar and ruler)", target: nil, action: nil)
+        let stamp = NSButton(checkboxWithTitle: "Archive stamp on the first page", target: nil, action: nil)
+        let booklet = NSButton(checkboxWithTitle: "Booklet: two pages to a sheet, ordered for folding", target: nil, action: nil)
+        for b in [carbon, scan, stamp, booklet] { b.state = .off }
+        let stack = NSStackView(views: [notes, tone, editor, carbon, scan, stamp, booklet])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.edgeInsets = NSEdgeInsets(top: 10, left: 20, bottom: 10, right: 20)
@@ -254,8 +408,52 @@ final class TypescriptDocument: NSDocument, NSWindowDelegate {
         panel.beginSheetModal(for: win) { [weak self] resp in
             guard resp == .OK, let url = panel.url, let self else { return }
             Prefs.paperTone = tone.state == .on
-            let data = PDFMaker.make(self.ms, pageNotes: notes.state == .on, paperTone: tone.state == .on)
+            let e = ExportOptions(pageNotes: notes.state == .on, paperTone: tone.state == .on, carbon: carbon.state == .on,
+                                  scan: scan.state == .on, stamp: stamp.state == .on, booklet: booklet.state == .on,
+                                  editorMarks: editor.state == .on)
+            let data = PDFMaker.make([self.ms], title: self.ms.title, e)
             do { try data.write(to: url) } catch { self.presentError(error) }
+        }
+    }
+
+    @objc func exportPNG(_ sender: Any?) {
+        guard let win = windowForSheet else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.canCreateDirectories = true
+        panel.prompt = "Save Pages Here"
+        panel.message = "Each page is saved as a 300 dpi PNG."
+        panel.beginSheetModal(for: win) { [weak self] resp in
+            guard resp == .OK, let dir = panel.url, let self else { return }
+            let pages = PDFMaker.pngs(self.ms, ExportOptions(pageNotes: Prefs.showPageNotes, paperTone: Prefs.paperTone))
+            do {
+                for (k, png) in pages.enumerated() {
+                    try png.write(to: dir.appendingPathComponent(self.baseName + String(format: " - p%02d.png", k + 1)))
+                }
+            } catch { self.presentError(error) }
+        }
+    }
+
+    @objc func exportHistory(_ sender: Any?) {
+        guard let win = windowForSheet else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.plainText]
+        panel.nameFieldStringValue = baseName + " (history).txt"
+        panel.message = "Everything struck, whited out or typed over is kept in [[brackets]], in the order it was typed."
+        panel.beginSheetModal(for: win) { [weak self] resp in
+            guard resp == .OK, let url = panel.url, let self else { return }
+            do { try self.ms.historyText().write(to: url, atomically: true, encoding: .utf8) } catch { self.presentError(error) }
+        }
+    }
+
+    @objc func exportMarkdown(_ sender: Any?) {
+        guard let win = windowForSheet else { return }
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
+        panel.nameFieldStringValue = baseName + ".md"
+        panel.message = "Marked-up Markdown that Import Markdown reads back. Brushed whiteout and freehand pencil aren't included."
+        panel.beginSheetModal(for: win) { [weak self] resp in
+            guard resp == .OK, let url = panel.url, let self else { return }
+            do { try MarkdownExport.markdown(self.ms).write(to: url, atomically: true, encoding: .utf8) } catch { self.presentError(error) }
         }
     }
 

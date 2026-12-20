@@ -6,6 +6,8 @@ import CoreGraphics
 struct Impression: Codable, Equatable {
     var c: String
     var x: Bool = false   // struck out
+    var r: Bool? = nil    // typed on the red half of the ribbon
+    var p: Double? = nil  // how hard the key was struck (0.4 light … 1.3 hard), when recorded
 }
 
 /// An editor's move: a circled passage [start, end) and the boundary it
@@ -28,6 +30,7 @@ struct Overstrike: Codable, Equatable {
     var col: Int
     var c: String
     var x: Bool = false
+    var r: Bool? = nil
 }
 
 /// A freehand mark made with the mouse (a pencil line or a whiteout brush).
@@ -68,6 +71,24 @@ struct Note: Codable, Equatable {
     var right: Bool = false
     /// The whole note scratched out (words inside ~~ marks are scratched on their own).
     var struck: Bool? = nil
+    /// 1: written by the second editor (coloured pencil, another hand).
+    var hand: Int? = nil
+}
+
+/// How a typescript was made: the machine, ribbon, paper, correction method
+/// and pen. Everything nil means the original look.
+struct Options: Codable, Equatable {
+    var machine: String? = nil      // nil clean · "worn" · "quirky"
+    var ribbonWear: Bool? = nil     // the ribbon fades as it's used
+    var keyPressure: Bool? = nil    // ink follows how hard keys were struck
+    var crooked: Bool? = nil        // the sheet went in slightly askew
+    var paper: String? = nil        // nil bond · "onionskin" · "legal"
+    var age: Double? = nil          // 0 new … 1 fifty years in a box
+    var correction: String? = nil   // nil fluid · "tape" · "liftoff"
+    var pen: String? = nil          // nil pencil · "fountain" · "ballpoint" · "felt"
+    var smudge: Bool? = nil         // graphite smeared by the writing hand
+    var pageNumbers: Bool? = nil    // page numbers pencilled in the corner
+    var isDefault: Bool { self == Options() }
 }
 
 struct Manuscript: Codable {
@@ -81,10 +102,13 @@ struct Manuscript: Codable {
     var whiteouts: [Whiteout] = []
     var scribbles: [Stroke] = []
     var notes: [Note] = []
+    var options = Options()
+    /// Impression counts at which a fresh ribbon went in.
+    var ribbonChanges: [Int] = []
 
     init() {}
 
-    enum CodingKeys: String, CodingKey { case title, draft, created, note, impressions, moves, overstrikes, whiteouts, scribbles, notes }
+    enum CodingKeys: String, CodingKey { case title, draft, created, note, impressions, moves, overstrikes, whiteouts, scribbles, notes, options, ribbonChanges }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -98,6 +122,24 @@ struct Manuscript: Codable {
         whiteouts = try c.decodeIfPresent([Whiteout].self, forKey: .whiteouts) ?? []
         scribbles = try c.decodeIfPresent([Stroke].self, forKey: .scribbles) ?? []
         notes = try c.decodeIfPresent([Note].self, forKey: .notes) ?? []
+        options = try c.decodeIfPresent(Options.self, forKey: .options) ?? Options()
+        ribbonChanges = try c.decodeIfPresent([Int].self, forKey: .ribbonChanges) ?? []
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(title, forKey: .title)
+        try c.encode(draft, forKey: .draft)
+        try c.encode(created, forKey: .created)
+        try c.encodeIfPresent(note, forKey: .note)
+        try c.encode(impressions, forKey: .impressions)
+        try c.encode(moves, forKey: .moves)
+        try c.encode(overstrikes, forKey: .overstrikes)
+        try c.encode(whiteouts, forKey: .whiteouts)
+        try c.encode(scribbles, forKey: .scribbles)
+        try c.encode(notes, forKey: .notes)
+        if !options.isDefault { try c.encode(options, forKey: .options) }
+        if !ribbonChanges.isEmpty { try c.encode(ribbonChanges, forKey: .ribbonChanges) }
     }
 
     func encoded() throws -> Data {
@@ -144,9 +186,9 @@ struct Manuscript: Codable {
     // MARK: typing
 
     /// Typewriterizes and appends text.
-    mutating func type(_ s: String) {
+    mutating func type(_ s: String, red: Bool = false, pressure: Double? = nil) {
         for ch in Manuscript.typewriterize(s) {
-            impressions.append(Impression(c: String(ch)))
+            impressions.append(Impression(c: String(ch), r: red ? true : nil, p: pressure))
         }
     }
 
@@ -254,6 +296,50 @@ struct Manuscript: Codable {
         // Tidy doubled spaces left where passages were lifted out.
         while s.contains("   ") { s = s.replacingOccurrences(of: "   ", with: "  ") }
         return s
+    }
+
+    /// What replaced each impression's cell, typed over it later ("" for an x).
+    func replacements(_ L: Layout) -> [Int: String] {
+        let gone = whitedOut(L)
+        var cell: [Int: Int] = [:]
+        let key = { (s: Slot) in Layout.lin(s) * 1000 + s.col }
+        for i in impressions.indices where impressions[i].c != "\n" || impressions[i].x { cell[key(L.slots[i])] = i }
+        var over: [Int: String] = [:]
+        for (k, o) in overstrikes.enumerated() where !gone.ovs.contains(k) {
+            if let i = cell[key(L.position(o))] { over[i] = o.x ? "" : o.c }
+        }
+        return over
+    }
+
+    /// The text in the order it was typed, with everything struck, whited out
+    /// or typed over kept in [[brackets]] just before what replaced it.
+    func historyText() -> String {
+        let L = Layout(self)
+        let gone = whitedOut(L), over = replacements(L)
+        var out = "", struck = "", fresh = ""
+        func flush() {
+            let t = struck.trimmingCharacters(in: .whitespaces)
+            if !t.isEmpty { out += "[[" + t + "]]" }
+            out += fresh; struck = ""; fresh = ""
+        }
+        for (i, im) in impressions.enumerated() {
+            let lost = im.x || gone.imps.contains(i) || over[i] != nil
+            if lost && im.c != "\n" {
+                if !(im.c == " " && over[i] != nil) { struck += im.c }
+                if let r = over[i] { fresh += r }
+            } else { flush(); out += im.c }
+        }
+        flush()
+        return out
+    }
+
+    /// Struck words, whiteouts and notes, for the detailed tally.
+    var corrections: (struck: Int, whiteouts: Int, notes: Int) {
+        var struck = 0, inRun = false
+        for im in impressions {
+            if im.x && im.c != " " { if !inRun { struck += 1; inRun = true } } else { inRun = false }
+        }
+        return (struck, whiteouts.count, notes.count)
     }
 
     var wordCount: Int {

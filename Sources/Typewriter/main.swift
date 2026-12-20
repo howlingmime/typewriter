@@ -10,12 +10,41 @@ for name in ["CourierPrime-Regular", "ReenieBeanie"] {
     CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
 }
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func applicationShouldOpenUntitledFile(_ sender: NSApplication) -> Bool { true }
+
+    /// File → New Letter: today's date typed at the right, ready for the salutation.
+    @objc func newLetter(_ sender: Any?) {
+        var ms = Manuscript()
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_GB"); f.dateFormat = "d MMMM yyyy"
+        let date = f.string(from: Date())
+        ms.type(String(repeating: " ", count: max(0, Page.cols - Page.indent - date.count)) + date + "\n\n\n")
+        let doc = TypescriptDocument()
+        doc.ms = ms
+        NSDocumentController.shared.addDocument(doc)
+        doc.makeWindowControllers()
+        doc.showWindows()
+    }
+
+    @objc func toggleSounds(_ sender: Any?) { Prefs.sounds.toggle() }
+    @objc func toggleTally(_ sender: Any?) {
+        Prefs.detailedTally.toggle()
+        for d in NSDocumentController.shared.documents { (d as? TypescriptDocument)?.refreshFooter() }
+    }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(toggleSounds(_:)) { item.state = Prefs.sounds ? .on : .off }
+        if item.action == #selector(toggleTally(_:)) { item.state = Prefs.detailedTally ? .on : .off }
+        return true
+    }
 
     /// File → Import Markdown…: each file becomes a new typescript window.
     @objc func importMarkdown(_ sender: Any?) {
         let panel = NSOpenPanel()
+        let pass = NSButton(checkboxWithTitle: "Add an editorial pass (typos caught, a word typed twice, queries)", target: nil, action: nil)
+        pass.state = .off
+        panel.accessoryView = pass
+        panel.isAccessoryViewDisclosed = true
         panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText, .plainText]
         panel.allowsMultipleSelection = true
         panel.title = "Import Markdown"
@@ -24,7 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         var problems: [String] = []
         for url in panel.urls {
             guard let text = try? String(contentsOf: url, encoding: .utf8) else { problems.append("\(url.lastPathComponent): unreadable"); continue }
-            let r = MarkdownImport.parse(text, fallbackTitle: url.deletingPathExtension().lastPathComponent)
+            let r = MarkdownImport.parse(text, fallbackTitle: url.deletingPathExtension().lastPathComponent, autoMarkup: pass.state == .on)
             problems += r.warnings.map { "\(url.lastPathComponent): \($0)" }
             let doc = TypescriptDocument()
             doc.ms = r.ms
@@ -70,6 +99,7 @@ func buildMenu() -> NSMenu {
     ])
     sub("File", [
         item("New", #selector(NSDocumentController.newDocument(_:)), "n"),
+        item("New Letter", #selector(AppDelegate.newLetter(_:)), "n", [.command, .shift]),
         item("Open…", #selector(NSDocumentController.openDocument(_:)), "o"),
         item("Import Markdown…", #selector(AppDelegate.importMarkdown(_:)), "o", [.command, .shift]),
         sep(),
@@ -82,6 +112,9 @@ func buildMenu() -> NSMenu {
         sep(),
         item("Save Typescript as PDF…", #selector(TypescriptDocument.exportPDF(_:)), "e"),
         item("Save Clean Copy as Text…", #selector(TypescriptDocument.exportCleanText(_:)), "e", [.command, .shift]),
+        item("Save History as Text…", #selector(TypescriptDocument.exportHistory(_:))),
+        item("Save as Marked-up Markdown…", #selector(TypescriptDocument.exportMarkdown(_:))),
+        item("Save Pages as PNG…", #selector(TypescriptDocument.exportPNG(_:))),
         item("Print…", #selector(NSDocument.printDocument(_:)), "p"),
     ])
     sub("Edit", [
@@ -102,9 +135,41 @@ func buildMenu() -> NSMenu {
         sep(),
         item("Larger Brush", #selector(PageView.brushLarger(_:)), "]"),
         item("Smaller Brush", #selector(PageView.brushSmaller(_:)), "["),
+        sep(),
+        item("Red Ribbon", #selector(PageView.toggleRedRibbon(_:)), "r"),
+        item("Change Ribbon", #selector(TypescriptDocument.changeRibbon(_:))),
+        item("Timed Sitting…", #selector(TypescriptDocument.timedSitting(_:)), "t", [.command, .option]),
+    ])
+    func opt(_ title: String, _ spec: String) -> NSMenuItem {
+        let i = NSMenuItem(title: title, action: #selector(TypescriptDocument.setOption(_:)), keyEquivalent: "")
+        i.representedObject = spec
+        return i
+    }
+    func group(_ title: String, _ items: [NSMenuItem]) -> NSMenuItem {
+        let m = NSMenu(title: title); items.forEach(m.addItem)
+        let host = NSMenuItem(title: title, action: nil, keyEquivalent: ""); host.submenu = m
+        return host
+    }
+    sub("Typescript", [
+        group("Machine", [opt("Clean", "machine="), opt("Worn", "machine=worn"), opt("Quirky (dropped e, raised t, heavy o…)", "machine=quirky")]),
+        opt("Ribbon Wears Down", "ribbonWear"),
+        opt("Key Pressure Shows", "keyPressure"),
+        opt("Sheet Went in Crooked", "crooked"),
+        sep(),
+        group("Paper", [opt("Bond", "paper="), opt("Onionskin", "paper=onionskin"), opt("Yellow Legal", "paper=legal")]),
+        group("Age", [opt("New", "age=0"), opt("A Few Years", "age=0.3"), opt("Decades", "age=0.6"), opt("Fifty Years in a Box", "age=0.9")]),
+        group("Corrections", [opt("Correction Fluid", "correction="), opt("Correction Tape", "correction=tape"), opt("Lift-off Ribbon", "correction=liftoff")]),
+        group("Pen", [opt("Pencil", "pen="), opt("Fountain Pen", "pen=fountain"), opt("Ballpoint", "pen=ballpoint"), opt("Felt Tip", "pen=felt")]),
+        opt("Smudged Graphite", "smudge"),
+        opt("Pencilled Page Numbers", "pageNumbers"),
+        sep(),
+        item("Retype as Next Draft", #selector(TypescriptDocument.retypeAsNextDraft(_:))),
+        item("Type End Mark (-30-)", #selector(TypescriptDocument.typeEndMark(_:))),
     ])
     sub("View", [
         item("Show Page Notes", #selector(TypescriptDocument.togglePageNotes(_:)), "n", [.command, .option]),
+        item("Detailed Tally", #selector(AppDelegate.toggleTally(_:))),
+        item("Typewriter Sounds", #selector(AppDelegate.toggleSounds(_:))),
         sep(),
         item("Actual Size", #selector(PageView.actualSize(_:)), "0"),
         item("Zoom In", #selector(PageView.zoomIn(_:)), "="),
@@ -123,22 +188,37 @@ func buildMenu() -> NSMenu {
 }
 
 let args = CommandLine.arguments
+func exportOptions() -> ExportOptions {
+    ExportOptions(pageNotes: !args.contains("--no-notes"), paperTone: !args.contains("--no-tone"), carbon: args.contains("--carbon"),
+                  scan: args.contains("--scan"), stamp: args.contains("--stamp"), booklet: args.contains("--booklet"),
+                  editorMarks: !args.contains("--no-editor"))
+}
 func fail(_ msg: String) -> Never { FileHandle.standardError.write((msg + "\n").data(using: .utf8)!); exit(1) }
 
 // `Typewriter --import poem.md out.typescript [out.pdf] [--no-notes] [--no-tone]`
 if let k = args.firstIndex(of: "--import") {
-    let rest = args[(k + 1)...].filter { !$0.hasPrefix("--") }
-    guard rest.count >= 2 else { fail("usage: --import in.md out.typescript [out.pdf]") }
+    let valued = Set(["--md", "--png"].compactMap { f in args.firstIndex(of: f).map { $0 + 1 } })
+    let rest = args.indices.filter { $0 > k && !args[$0].hasPrefix("--") && !valued.contains($0) }.map { args[$0] }
+    guard rest.count >= 2 else { fail("usage: --import in.md out.typescript [out.pdf] [--md out.md] [--markup] [--history] [--carbon] [--scan] [--stamp] [--booklet]") }
     let src = URL(fileURLWithPath: rest[rest.startIndex])
     guard let text = try? String(contentsOf: src, encoding: .utf8) else { fail("can't read \(src.path)") }
-    let r = MarkdownImport.parse(text, fallbackTitle: src.deletingPathExtension().lastPathComponent)
+    let r = MarkdownImport.parse(text, fallbackTitle: src.deletingPathExtension().lastPathComponent, autoMarkup: args.contains("--markup"))
     for w in r.warnings { FileHandle.standardError.write("\(src.lastPathComponent): \(w)\n".data(using: .utf8)!) }
     if args.contains("--clean") { print(r.ms.cleanText()) }
     do {
         try r.ms.encoded().write(to: URL(fileURLWithPath: rest[rest.startIndex + 1]))
         if rest.count >= 3 {
-            try PDFMaker.make(r.ms, pageNotes: !args.contains("--no-notes"), paperTone: !args.contains("--no-tone"))
+            try PDFMaker.make([r.ms], title: r.ms.title, exportOptions())
                 .write(to: URL(fileURLWithPath: rest[rest.startIndex + 2]))
+        }
+        if let k = args.firstIndex(of: "--md"), k + 1 < args.count {
+            try MarkdownExport.markdown(r.ms).write(toFile: args[k + 1], atomically: true, encoding: .utf8)
+        }
+        if args.contains("--history") { print(r.ms.historyText()) }
+        if let k = args.firstIndex(of: "--png"), k + 1 < args.count {
+            for (n, png) in PDFMaker.pngs(r.ms, exportOptions()).enumerated() {
+                try png.write(to: URL(fileURLWithPath: args[k + 1]).appendingPathComponent(String(format: "p%02d.png", n + 1)))
+            }
         }
     } catch { fail("\(error)") }
     exit(0)
@@ -155,7 +235,7 @@ if let k = args.firstIndex(of: "--collect") {
         do { list.append(try Manuscript.decoded(Data(contentsOf: URL(fileURLWithPath: path)))) }
         catch { fail("\(path): \(error)") }
     }
-    let data = PDFMaker.make(list, title: title, pageNotes: !args.contains("--no-notes"), paperTone: !args.contains("--no-tone"))
+    let data = PDFMaker.make(list, title: title, exportOptions())
     do { try data.write(to: URL(fileURLWithPath: rest[rest.startIndex])) } catch { fail("\(error)") }
     exit(0)
 }

@@ -9,6 +9,18 @@ struct RenderOptions {
     var showCarriage = false
     var markedText = ""
     var carriage: Slot? = nil   // nil: at the end of the text
+    var carbon = false          // the carbon copy: no whiteout, no pencil, blurred blue-grey type
+    var editorMarks = true      // the second editor's coloured pencil
+}
+
+/// The typescript being drawn: its options, plus export choices.
+struct Look {
+    var o = Options()
+    var seed = 0
+    var ribbonChanges: [Int] = []
+    var carbon = false
+    var editorMarks = true
+    var paperTone = true
 }
 
 /// Deterministic noise in [0, 1) so the ink looks the same every time a page is drawn.
@@ -42,8 +54,22 @@ enum Renderer {
     /// Draws page `p` into the current graphics context, which must be flipped
     /// with the page's top-left corner at the origin.
     static func drawPage(_ p: Int, _ ms: Manuscript, _ L: Layout, _ o: RenderOptions) {
+        look = Look(o: ms.options, seed: ms.handSeed, ribbonChanges: ms.ribbonChanges,
+                    carbon: o.carbon, editorMarks: o.editorMarks, paperTone: o.paperTone)
         Hand.mood = Hand.Mood(seed: ms.handSeed)
+        setPen()
         drawPaper(o)
+        drawPaperDetails(p, ms, L, o)
+        // A sheet that went in askew: everything typed and written sits on it at a tilt.
+        let tilted = look.o.crooked == true
+        if tilted, let ctx = NSGraphicsContext.current?.cgContext {
+            let a = (noise(look.seed &+ p, 401) - 0.5) * 1.3 * .pi / 180
+            ctx.saveGState()
+            ctx.translateBy(x: Page.width / 2, y: Page.height / 2)
+            ctx.rotate(by: a)
+            ctx.translateBy(x: -Page.width / 2 + (noise(look.seed &+ p, 402) - 0.5) * 6, y: -Page.height / 2 + (noise(look.seed &+ p, 403) - 0.5) * 5)
+        }
+        defer { if tilted { NSGraphicsContext.current?.cgContext.restoreGState() } }
 
         // Title block, page headers, folios
         if p == 0 && L.titleRows > 0 {
@@ -69,8 +95,8 @@ enum Renderer {
                 if s.col >= Page.cols + 6 { continue }
                 let x = Page.x(s.col)
                 let b = Page.baseline(s.row)
-                if im.c != " " { strike(im.c, x: x, baseline: b, seed: i) }
-                if im.x { strike("x", x: x, baseline: b + 2.2, seed: i &+ 7_777_777, darker: true) }
+                if im.c != " " { strike(im.c, x: x, baseline: b, seed: i, index: i, red: im.r == true, pressure: im.p) }
+                if im.x { strike("x", x: x, baseline: b + 2.2, seed: i &+ 7_777_777, darker: true, index: i, red: im.r == true) }
             }
             // Keys struck with the carriage moved back over the page
             while no < min(ovN, ms.overstrikes.count) {
@@ -78,23 +104,29 @@ enum Renderer {
                 let s = L.position(ov)
                 guard s.page == p else { continue }
                 if ov.x { strike("x", x: Page.x(s.col), baseline: Page.baseline(s.row) + 2.2, seed: 9_000_000 + k, darker: true) }
-                else { strike(ov.c, x: Page.x(s.col), baseline: Page.baseline(s.row), seed: 8_000_000 + k) }
+                else { strike(ov.c, x: Page.x(s.col), baseline: Page.baseline(s.row), seed: 8_000_000 + k, red: ov.r == true) }
             }
             while ns < min(sN, ms.scribbles.count) {
                 let st = L.points(ms.scribbles[ns]); ns += 1
-                if st.page == p { pencilStroke(Sketch.freehand(st.pts)) }
+                if st.page == p && !o.carbon { pencilStroke(Sketch.freehand(st.pts)) }
             }
         }
         for w in ms.whiteouts {
             inkUpTo(n: w.n, o: w.o, s: w.s)
-            drawWhiteout(w, p, ms, L, tone: o.paperTone)
+            if !o.carbon { drawWhiteout(w, p, ms, L, tone: o.paperTone) }   // fluid never reaches the carbon
         }
         inkUpTo(n: .max, o: .max, s: .max)
         if o.screen, let sel = o.selection { drawSelection(sel, p, ms, L) }
 
-        if o.pageNotes && p == 0 { drawPageNote(ms.pageNote) }
-        drawMoves(p, ms, L, o)
-        drawNotes(p, ms, L)
+        if !o.carbon {
+            if o.pageNotes && p == 0 { drawPageNote(ms.pageNote) }
+            drawMoves(p, ms, L, o)
+            drawNotes(p, ms, L)
+            if look.o.pageNumbers == true {
+                let h = Hand.layout("\(p + 1)", size: 22, seed: p &* 7 &+ 3)
+                Hand.draw(h, at: CGPoint(x: Page.width - 50 - h.width / 2, y: Page.height - 34))
+            }
+        }
 
         if o.screen {
             if let m = o.pasteMark {
@@ -118,16 +150,17 @@ enum Renderer {
 
     static func drawPaper(_ o: RenderOptions) {
         let page = NSRect(x: 0, y: 0, width: Page.width, height: Page.height)
-        (o.paperTone ? Ink.paper : NSColor.white).setFill()
+        let base = paperColor(o)
+        base.setFill()
         page.fill()
-        guard o.paperTone else { return }
+        guard o.paperTone, !o.carbon else { return }
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         ctx.saveGState()
         ctx.clip(to: page)
         let space = CGColorSpace(name: CGColorSpace.sRGB)!
         for (cx, cy, r, a) in [(0.92, 0.96, 0.42, 0.13), (0.06, 0.04, 0.32, 0.08)] as [(CGFloat, CGFloat, CGFloat, CGFloat)] {
             // Opaque blend toward the paper, so no PDF viewer has to honour transparency.
-            let paper: [CGFloat] = [0.953, 0.937, 0.894], stain: [CGFloat] = [0.651, 0.514, 0.290]
+            let paper: [CGFloat] = [base.redComponent, base.greenComponent, base.blueComponent], stain: [CGFloat] = [0.651, 0.514, 0.290]
             let mixed = (0..<3).map { paper[$0] + (stain[$0] - paper[$0]) * a }
             let comps: [CGFloat] = mixed + [1] + paper + [1]
             guard let g = CGGradient(colorSpace: space, colorComponents: comps, locations: [0, 1], count: 2) else { continue }
@@ -137,20 +170,138 @@ enum Renderer {
         ctx.restoreGState()
     }
 
+    nonisolated(unsafe) static var look = Look()
+
+    static func paperColor(_ o: RenderOptions) -> NSColor {
+        if o.carbon { return NSColor(srgbRed: 0.95, green: 0.95, blue: 0.94, alpha: 1) }
+        switch look.o.paper {
+        case "legal": return NSColor(srgbRed: 0.985, green: 0.95, blue: 0.70, alpha: 1)
+        case "onionskin": return o.paperTone ? NSColor(srgbRed: 0.968, green: 0.963, blue: 0.948, alpha: 1) : .white
+        default: return o.paperTone ? Ink.paper : NSColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)
+        }
+    }
+
+    /// Ruled legal pads, the next sheet showing through onionskin, and age.
+    static func drawPaperDetails(_ p: Int, _ ms: Manuscript, _ L: Layout, _ o: RenderOptions) {
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        if look.o.paper == "legal" && !o.carbon {
+            NSColor(srgbRed: 0.55, green: 0.70, blue: 0.86, alpha: 0.55).setFill()
+            for r in 0..<Page.rows { NSRect(x: 0, y: Page.baseline(r) + 4, width: Page.width, height: 0.5).fill() }
+            NSColor(srgbRed: 0.86, green: 0.40, blue: 0.40, alpha: 0.6).setFill()
+            NSRect(x: Page.left - 12, y: 0, width: 0.6, height: Page.height).fill()
+            NSRect(x: Page.left - 9.5, y: 0, width: 0.6, height: Page.height).fill()
+        }
+        if look.o.paper == "onionskin" && p + 1 < L.pageCount {
+            // The sheet beneath, typed the other way round, faintly through the paper.
+            ctx.saveGState()
+            ctx.translateBy(x: Page.width, y: 0); ctx.scaleBy(x: -1, y: 1)
+            let ghost: [NSAttributedString.Key: Any] = [.font: Ink.typeFont, .foregroundColor: NSColor(white: 0.2, alpha: 0.045)]
+            for (i, sl) in L.slots.enumerated() where sl.page == p + 1 {
+                let c = ms.impressions[i].c
+                guard c != " " && c != "\n" else { continue }
+                NSAttributedString(string: c, attributes: ghost).draw(at: NSPoint(x: Page.x(sl.col), y: Page.baseline(sl.row) - Ink.typeFont.ascender))
+            }
+            ctx.restoreGState()
+        }
+        guard let age = look.o.age, age > 0, o.paperTone, !o.carbon else { return }
+        let a = CGFloat(min(1, age))
+        func n(_ k: Int, _ salt: UInt64) -> CGFloat { noise(look.seed &* 131 &+ p &* 977 &+ k, salt) }
+        // Edges browned from the box.
+        let brown = NSColor(srgbRed: 0.55, green: 0.40, blue: 0.22, alpha: 0.035 * a)
+        brown.setFill()
+        let depth = 14 + 46 * a
+        for k in 0..<10 {
+            let d = depth * CGFloat(k + 1) / 10
+            NSRect(x: 0, y: 0, width: Page.width, height: d * 0.7).fill()
+            NSRect(x: 0, y: Page.height - d, width: Page.width, height: d).fill()
+            NSRect(x: 0, y: 0, width: d * 0.6, height: Page.height).fill()
+            NSRect(x: Page.width - d * 0.8, y: 0, width: d * 0.8, height: Page.height).fill()
+        }
+        // Foxing.
+        for k in 0..<Int(a * 46) {
+            let r = 0.5 + n(k, 410) * 2.6
+            NSColor(srgbRed: 0.60, green: 0.42, blue: 0.22, alpha: 0.12 + n(k, 411) * 0.3 * a).setFill()
+            NSBezierPath(ovalIn: NSRect(x: n(k, 412) * Page.width, y: n(k, 413) * Page.height, width: r * 2, height: r * 1.8)).fill()
+        }
+        // A coffee ring.
+        if a > 0.35 && n(0, 420) > 0.45 {
+            let c = CGPoint(x: 120 + n(0, 421) * 380, y: 160 + n(0, 422) * 480), r = 34 + n(0, 423) * 18
+            let ring = NSBezierPath()
+            for q in 0...72 {
+                let t = CGFloat(q) / 72 * 2 * .pi, rr = r * (1 + (n(q % 12, 424) - 0.5) * 0.04)
+                let pt = CGPoint(x: c.x + cos(t) * rr, y: c.y + sin(t) * rr)
+                q == 0 ? ring.move(to: pt) : ring.line(to: pt)
+            }
+            NSColor(srgbRed: 0.55, green: 0.38, blue: 0.20, alpha: 0.05 * a).setFill(); ring.fill()
+            NSColor(srgbRed: 0.50, green: 0.33, blue: 0.17, alpha: 0.22 * a).setStroke(); ring.lineWidth = 1.5 + n(0, 425) * 2.5; ring.stroke()
+        }
+        // Folded in three for an envelope once.
+        if a > 0.55 {
+            for y in [Page.height / 3, Page.height * 2 / 3] {
+                NSColor(srgbRed: 0.45, green: 0.35, blue: 0.22, alpha: 0.10 * a).setFill()
+                NSRect(x: 0, y: y + 0.6, width: Page.width, height: 1.2).fill()
+                NSColor(white: 1, alpha: 0.45 * a).setFill()
+                NSRect(x: 0, y: y - 0.6, width: Page.width, height: 0.9).fill()
+            }
+        }
+        // A paperclip rusted into the first sheet.
+        if a > 0.75 && p == 0 {
+            let clip = NSBezierPath(roundedRect: NSRect(x: 46, y: 8, width: 13, height: 58), xRadius: 6.5, yRadius: 6.5)
+            clip.append(NSBezierPath(roundedRect: NSRect(x: 49, y: 14, width: 7, height: 40), xRadius: 3.5, yRadius: 3.5))
+            NSColor(srgbRed: 0.55, green: 0.30, blue: 0.14, alpha: 0.35 * a).setStroke(); clip.lineWidth = 1.6; clip.stroke()
+        }
+    }
+
     // MARK: type
 
-    static func strike(_ ch: String, x: CGFloat, baseline: CGFloat, seed: Int, darker: Bool = false) {
-        let g = (darker ? 14 + noise(seed, 1) * 30 : 18 + noise(seed, 1) * 52) / 255
-        let alpha = 0.8 + noise(seed, 2) * 0.2
-        let color = NSColor(srgbRed: g, green: max(0, g - 0.008), blue: max(0, g - 0.016), alpha: alpha)
-        let dx = (noise(seed, 3) - 0.5) * 0.45
-        let dy = (noise(seed, 4) - 0.5) * 0.8
+    /// A quirky machine's faults, key by key: dropped, raised, light, heavy.
+    static let quirks: [String: (dx: CGFloat, dy: CGFloat, alpha: CGFloat, heavy: Bool)] = [
+        "e": (0, 1.1, 1, false), "t": (0, -0.9, 1, false), "o": (0, 0, 1, true), "a": (0, 0, 0.6, false),
+        "s": (0.7, 0, 1, false), "n": (-0.4, 0.5, 1, false), "h": (0, 0, 0.78, false), "E": (0, 1.1, 1, false),
+        "r": (0.3, -0.3, 0.85, false), "d": (0, 0, 1, true),
+    ]
+
+    static func strike(_ ch: String, x: CGFloat, baseline: CGFloat, seed: Int, darker: Bool = false,
+                       index: Int? = nil, red: Bool = false, pressure: Double? = nil) {
+        var g = (darker ? 14 + noise(seed, 1) * 30 : 18 + noise(seed, 1) * 52) / 255
+        var alpha = 0.8 + noise(seed, 2) * 0.2
+        var dx = (noise(seed, 3) - 0.5) * 0.45
+        var dy = (noise(seed, 4) - 0.5) * 0.8
+        var doubleInk = noise(seed, 5) > 0.9
+        let lk = look
+        if let m = lk.o.machine {
+            if m == "worn" {
+                dx *= 2.2; dy *= 2; alpha *= 0.8 + noise(seed, 6) * 0.2; doubleInk = noise(seed, 5) > 0.72
+            } else if m == "quirky", let q = quirks[ch] {
+                dx += q.dx; dy += q.dy; alpha *= q.alpha; if q.heavy { doubleInk = true }
+            }
+        }
+        if lk.o.ribbonWear == true, let i = index {
+            let used = CGFloat(i - (lk.ribbonChanges.last { $0 <= i } ?? 0))
+            let fade = min(0.55, used / 4000 * 0.55)
+            alpha *= 1 - fade; g = min(0.6, g + fade * 0.3)
+            if used < 150 { g *= 0.7 }   // a fresh ribbon prints black
+        }
+        if lk.o.keyPressure == true, let p = pressure {
+            let pp = CGFloat(p)
+            alpha *= min(1, 0.45 + 0.55 * pp); g = min(0.6, g + max(0, 1 - pp) * 0.2)
+        }
+        var color = NSColor(srgbRed: g, green: max(0, g - 0.008), blue: max(0, g - 0.016), alpha: alpha)
+        if red { color = NSColor(srgbRed: 0.68 + g * 0.3, green: 0.12 + g * 0.2, blue: 0.10 + g * 0.2, alpha: alpha) }
+        if lk.carbon { color = NSColor(srgbRed: 0.20 + g * 0.5, green: 0.26 + g * 0.5, blue: 0.44 + g * 0.4, alpha: alpha * 0.55) }
         let font = Ink.typeFont
         let s = NSAttributedString(string: ch, attributes: [.font: font, .foregroundColor: color])
         let pt = NSPoint(x: x + dx, y: baseline - font.ascender + dy)
         s.draw(at: pt)
+        if lk.carbon {
+            // Pressed through the carbon sheet: soft and spread.
+            for (ox, oy) in [(0.45, 0.3), (-0.35, 0.2), (0.1, -0.35)] as [(CGFloat, CGFloat)] {
+                NSAttributedString(string: ch, attributes: [.font: font, .foregroundColor: color.withAlphaComponent(alpha * 0.3)])
+                    .draw(at: NSPoint(x: pt.x + ox, y: pt.y + oy))
+            }
+        }
         // Now and then a key hits hard and the ribbon double-inks it.
-        if noise(seed, 5) > 0.9 {
+        if doubleInk {
             NSAttributedString(string: ch, attributes: [.font: font, .foregroundColor: color.withAlphaComponent(0.35)])
                 .draw(at: NSPoint(x: pt.x + 0.35, y: pt.y + 0.2))
         }
@@ -171,6 +322,10 @@ enum Renderer {
 
     static func drawPageNote(_ note: String) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        // The archivist's note is always in pencil, whatever the author wrote with.
+        let pen = look.o.pen
+        look.o.pen = nil
+        defer { look.o.pen = pen }
         ctx.saveGState()
         ctx.translateBy(x: Page.width - 46, y: 22)
         ctx.rotate(by: 2.2 * .pi / 180)
@@ -187,6 +342,11 @@ enum Renderer {
         for (k, n) in ms.notes.enumerated() {
             let s = L.line(a: n.a, dr: n.dr)
             guard s.page == p else { continue }
+            let editor = n.hand == 1
+            if editor && !look.editorMarks { continue }
+            let mood = Hand.mood
+            if editor { Hand.override = editorInk; Hand.mood = Hand.Mood(seed: look.seed ^ 0x2545_F491) }
+            defer { if editor { Hand.override = nil; Hand.mood = mood } }
             let h = Hand.layout(n, seed: k * 97 + n.a)
             ctx.saveGState()
             ctx.translateBy(x: n.right ? CGFloat(n.x) - h.width : CGFloat(n.x), y: Page.baseline(s.row) + CGFloat(n.dy))
@@ -211,14 +371,29 @@ enum Renderer {
         Hand.draw(Hand.layout(text, size: sz, seed: Int(p.x * 7 + p.y * 13)), at: CGPoint(x: p.x, y: p.y + f.ascender))
     }
 
-    static func pencilStroke(_ path: NSBezierPath, dashed: Bool = false) {
+    /// The writing instrument for this typescript: pencil unless another pen was chosen.
+    nonisolated(unsafe) static var penInk = Ink.pencil
+    nonisolated(unsafe) static var penWidth: CGFloat = 1.05
+    static func setPen() {
+        switch look.o.pen {
+        case "fountain": penInk = NSColor(srgbRed: 0.10, green: 0.14, blue: 0.33, alpha: 0.92); penWidth = 1.25
+        case "ballpoint": penInk = NSColor(srgbRed: 0.13, green: 0.20, blue: 0.56, alpha: 0.85); penWidth = 0.8
+        case "felt": penInk = NSColor(srgbRed: 0.07, green: 0.07, blue: 0.09, alpha: 0.95); penWidth = 1.9
+        default: penInk = Ink.pencil; penWidth = 1.05
+        }
+        Hand.override = nil
+    }
+    static let editorInk = NSColor(srgbRed: 0.20, green: 0.36, blue: 0.74, alpha: 0.9)
+
+    static func pencilStroke(_ path: NSBezierPath, dashed: Bool = false, color: NSColor? = nil) {
         path.lineCapStyle = .round
         path.lineJoinStyle = .round
         if dashed { path.setLineDash([4, 3.5], count: 2, phase: 0) }
-        Ink.pencil.setStroke()
-        path.lineWidth = 1.05
+        let ink = color ?? Hand.override ?? penInk
+        ink.setStroke()
+        path.lineWidth = penWidth
         path.stroke()
-        if !dashed {
+        if !dashed && ink == Ink.pencil {
             let ghost = path.copy() as! NSBezierPath
             ghost.transform(using: AffineTransform(translationByX: 0.4, byY: 0.3))
             Ink.pencil.withAlphaComponent(0.3).setStroke()
@@ -362,6 +537,10 @@ enum Renderer {
     static func drawWhiteout(_ w: Whiteout, _ p: Int, _ ms: Manuscript, _ L: Layout, tone: Bool) {
         // A faint rim where the dried fluid stands proud of the paper.
         let rim = NSColor(srgbRed: 0.45, green: 0.43, blue: 0.40, alpha: tone ? 0.17 : 0.13)
+        let style = look.o.correction
+        if style == "liftoff" || (style == "tape" && w.stroke == nil) {
+            drawLift(w, p, ms, L, tape: style == "tape"); return
+        }
         if let st = w.stroke {
             let (page, pts) = L.points(st)
             guard page == p, !pts.isEmpty else { return }
@@ -387,6 +566,51 @@ enum Renderer {
                                       seed: a * 131 + row)
                 rim.setStroke(); blob.lineWidth = 0.9; blob.stroke()
                 fluid.setFill(); blob.fill()
+            }
+        }
+    }
+
+    /// Correction tape (a crisp white strip) or a lift-off ribbon (the letters
+    /// lifted away, leaving only their pressed-in ghosts).
+    static func drawLift(_ w: Whiteout, _ p: Int, _ ms: Manuscript, _ L: Layout, tape: Bool) {
+        let paper = paperColor(RenderOptions(paperTone: look.paperTone))
+        if let st = w.stroke {
+            let (page, pts) = L.points(st)
+            guard page == p, !pts.isEmpty else { return }
+            let path = Sketch.freehand(pts)
+            path.lineCapStyle = .round; path.lineWidth = CGFloat(st.w)
+            paper.setStroke(); path.stroke()
+            return
+        }
+        guard let a = w.start, let b = w.end else { return }
+        let n = min(b, w.n, ms.impressions.count)
+        guard a < n else { return }
+        var byRow: [Int: (Int, Int)] = [:]
+        for i in a..<n {
+            let s = L.slots[i], im = ms.impressions[i]
+            guard s.page == p, im.c != "\n" || im.x else { continue }
+            let c = min(s.col, Page.cols + 5)
+            if let (l, r) = byRow[s.row] { byRow[s.row] = (min(l, c), max(r, c)) } else { byRow[s.row] = (c, c) }
+        }
+        for (row, (l, r)) in byRow {
+            let b0 = Page.baseline(row)
+            if tape {
+                let rect = NSRect(x: Page.x(l) - 1, y: b0 - 11.5, width: Page.x(r + 1) - Page.x(l) + 2, height: 16.5)
+                NSColor(srgbRed: 0.988, green: 0.99, blue: 0.996, alpha: 1).setFill(); rect.fill()
+                NSColor(white: 0.45, alpha: 0.25).setStroke()
+                let edge = NSBezierPath(rect: rect); edge.lineWidth = 0.4; edge.stroke()
+                NSColor(white: 1, alpha: 0.7).setFill(); NSRect(x: rect.minX + 1, y: rect.minY + 1.2, width: rect.width - 2, height: 0.8).fill()
+            } else {
+                paper.setFill()
+                NSRect(x: Page.x(l) - 0.5, y: b0 - 10, width: Page.x(r + 1) - Page.x(l) + 1, height: 13.5).fill()
+                // the pressed-in shapes of the lifted letters
+                let ghost: [NSAttributedString.Key: Any] = [.font: Ink.typeFont, .foregroundColor: NSColor(white: 0.25, alpha: 0.075)]
+                for i in a..<n where L.slots[i].page == p && L.slots[i].row == row {
+                    let c = ms.impressions[i].c
+                    guard c != " " && c != "\n" else { continue }
+                    NSAttributedString(string: c, attributes: ghost)
+                        .draw(at: NSPoint(x: Page.x(L.slots[i].col) + 0.2, y: b0 - Ink.typeFont.ascender + 0.2))
+                }
             }
         }
     }
@@ -455,6 +679,8 @@ enum Hand {
         }
     }
     nonisolated(unsafe) static var mood = Mood()
+    /// A different instrument for the note being drawn (the second editor's pencil).
+    nonisolated(unsafe) static var override: NSColor? = nil
 
     nonisolated(unsafe) private static var fonts: [Int: NSFont] = [:]
     static func font(_ size: CGFloat) -> NSFont {
@@ -517,16 +743,34 @@ enum Hand {
             ctx.translateBy(x: o.x + g.x, y: o.y + g.dy)
             ctx.rotate(by: g.rot)
             let t = mood.tone
-            let ink = NSColor(srgbRed: t, green: t * 0.99, blue: t * 1.04, alpha: 0.92 * g.alpha)
+            var ink = NSColor(srgbRed: t, green: t * 0.99, blue: t * 1.04, alpha: 0.92 * g.alpha)
+            let pen = Renderer.look.o.pen
+            if let o = override {
+                ink = o.withAlphaComponent(o.alphaComponent * (0.6 + 0.4 * g.alpha))
+            } else if pen != nil {
+                var a = Renderer.penInk.alphaComponent * (0.8 + 0.2 * g.alpha)
+                if pen == "ballpoint" && noise(g.seed, 130) > 0.88 { a *= 0.45 }   // the ball skipped
+                ink = Renderer.penInk.withAlphaComponent(a)
+            }
+            let smudge = Renderer.look.o.smudge == true && pen == nil && override == nil
             if let shape = letter(g) {
                 // Graphite: a soft first pass, then the letter, sometimes pressed harder.
                 let weight = max(0, noise(g.seed, 120) * 0.6 + mood.weight * 0.6 - 0.5) * 0.04 * g.size
+                    + (pen == "felt" && override == nil ? 0.5 : 0)
                 ctx.setLineJoin(.round); ctx.setLineCap(.round)
                 ctx.saveGState()
                 ctx.translateBy(x: 0.18, y: 0.12)
                 ctx.addPath(shape); ctx.setFillColor(ink.withAlphaComponent(ink.alphaComponent * 0.16).cgColor); ctx.fillPath()
                 ctx.restoreGState()
                 ctx.addPath(shape); ctx.setFillColor(ink.cgColor); ctx.fillPath()
+                if smudge {
+                    // dragged by the side of the hand, left to right
+                    for q in 1...3 {
+                        ctx.saveGState(); ctx.translateBy(x: CGFloat(q) * 0.9, y: CGFloat(q) * 0.25)
+                        ctx.addPath(shape); ctx.setFillColor(ink.withAlphaComponent(ink.alphaComponent * 0.07).cgColor); ctx.fillPath()
+                        ctx.restoreGState()
+                    }
+                }
                 if weight > 0.05 {
                     ctx.addPath(shape); ctx.setStrokeColor(ink.withAlphaComponent(ink.alphaComponent * 0.8).cgColor)
                     ctx.setLineWidth(weight); ctx.strokePath()
@@ -756,39 +1000,5 @@ enum Sketch {
                        controlPoint2: CGPoint(x: p2.x - (p3.x - p1.x) / 6, y: p2.y - (p3.y - p1.y) / 6))
         }
         return path
-    }
-}
-
-enum PDFMaker {
-    static func make(_ ms: Manuscript, pageNotes: Bool, paperTone: Bool) -> Data {
-        make([ms], title: ms.title, pageNotes: pageNotes, paperTone: paperTone)
-    }
-
-    /// One PDF of several typescripts, each starting on a fresh sheet.
-    static func make(_ list: [Manuscript], title: String, pageNotes: Bool, paperTone: Bool) -> Data {
-        let data = NSMutableData()
-        var box = CGRect(x: 0, y: 0, width: Page.width, height: Page.height)
-        let info: [CFString: Any] = [kCGPDFContextTitle: title.isEmpty ? "Typescript" : title,
-                                     kCGPDFContextCreator: "Typewriter"]
-        guard let consumer = CGDataConsumer(data: data as CFMutableData),
-              let ctx = CGContext(consumer: consumer, mediaBox: &box, info as CFDictionary) else { return Data() }
-        let opts = RenderOptions(pageNotes: pageNotes, paperTone: paperTone)
-        for ms in list {
-        let L = Layout(ms)
-        for p in 0..<L.pageCount {
-            ctx.beginPDFPage(nil)
-            ctx.saveGState()
-            ctx.translateBy(x: 0, y: Page.height)
-            ctx.scaleBy(x: 1, y: -1)
-            NSGraphicsContext.saveGraphicsState()
-            NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: true)
-            Renderer.drawPage(p, ms, L, opts)
-            NSGraphicsContext.restoreGraphicsState()
-            ctx.restoreGState()
-            ctx.endPDFPage()
-        }
-        }
-        ctx.closePDF()
-        return data as Data
     }
 }

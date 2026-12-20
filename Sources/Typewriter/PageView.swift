@@ -32,6 +32,11 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
     var brushWidth: CGFloat = 10 { didSet { window?.invalidateCursorRects(for: self) } }
     /// The freehand mark being drawn: its page and points in page coordinates.
     private var live: (page: Int, pts: [CGPoint])?
+    /// Typing on the red half of the ribbon.
+    var redRibbon = false { didSet { onChange?() } }
+    /// A timed sitting has ended: the sheet is out of the machine.
+    var locked = false { didSet { onChange?() } }
+    private var lastKey = Date.distantPast
     private var dragAnchor: Int?
     private var dragged = false
     private var marked = ""
@@ -206,7 +211,22 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
     /// moved back over the page they print over whatever is in the cell.
     func strike(_ s: String) {
         guard let doc = document else { return }
-        guard carriage != nil else { doc.typeText(s); return }
+        if locked { NSSound.beep(); return }
+        // How hard the key went down, read from the rhythm: quick keys strike hard.
+        var pressure: Double? = nil
+        if doc.ms.options.keyPressure == true {
+            let dt = Date().timeIntervalSince(lastKey)
+            pressure = dt < 0.09 ? 1.25 : dt > 0.8 ? 0.55 : 1.25 - (dt - 0.09) / 0.71 * 0.7
+        }
+        lastKey = Date()
+        let colBefore = carriagePos.col
+        defer {
+            if Prefs.sounds {
+                if s.contains("\n") { NSSound(named: "Pop")?.play() }
+                else if carriagePos.col >= Page.cols - 5 && colBefore < Page.cols - 5 { NSSound(named: "Tink")?.play() }
+            }
+        }
+        guard carriage != nil else { doc.typeText(s, red: redRibbon, pressure: pressure); return }
         var stream = ""
         for ch in Manuscript.typewriterize(s) {
             guard var c = carriage else { stream.append(ch); continue }
@@ -221,17 +241,18 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
             case "\n": c = Layout.slot(lin: Layout.lin(c) + 1, col: 0)
             case " ": c.col += 1
             default:
-                doc.overstrike(String(ch), at: c, x: false)
+                doc.overstrike(String(ch), at: c, x: false, red: redRibbon)
                 c.col += 1
             }
             carriage = L.normalize(c)
         }
-        if !stream.isEmpty { doc.typeText(stream) } else { afterTyping() }
+        if !stream.isEmpty { doc.typeText(stream, red: redRibbon, pressure: pressure) } else { afterTyping() }
     }
 
     override func doCommand(by sel: Selector) {
         switch sel {
         case #selector(deleteBackward(_:)):
+            if locked { NSSound.beep(); return }
             if var c = carriage {
                 guard c.col > 0 else { NSSound.beep(); return }
                 c.col -= 1
@@ -347,8 +368,13 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
         alert.informativeText = "Written where you clicked. Put ~~ around words to scratch them out, like ~~maybe~~ yes."
         let field = NSTextField(string: "")
         field.placeholderString = "who says?"
-        field.frame = NSRect(x: 0, y: 0, width: 280, height: 24)
-        alert.accessoryView = field
+        field.frame = NSRect(x: 0, y: 30, width: 280, height: 24)
+        let editor = NSButton(checkboxWithTitle: "Second editor (blue pencil, another hand)", target: nil, action: nil)
+        editor.frame = NSRect(x: 0, y: 0, width: 300, height: 22)
+        editor.state = Self.lastEditorChoice ? .on : .off
+        let box = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 56))
+        box.addSubview(field); box.addSubview(editor)
+        alert.accessoryView = box
         alert.addButton(withTitle: "Write")
         alert.addButton(withTitle: "Cancel")
         alert.window.initialFirstResponder = field
@@ -360,10 +386,16 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
             let col = max(0, min(Page.cols - 1, Int((pt.x - Page.left) / Page.charWidth)))
             let (a, dr) = self.layoutCache.anchor(for: Slot(page: p, row: row, col: col))
             let rot = Double((noise(self.ms.notes.count * 17 + a, 71) - 0.6) * 4)
-            doc.addNote(Note(a: a, dr: dr, x: Double(pt.x), dy: Double(pt.y + 5 - Page.baseline(row)), text: text, size: 16, rot: rot))
+            Self.lastEditorChoice = editor.state == .on
+            doc.addNote(Note(a: a, dr: dr, x: Double(pt.x), dy: Double(pt.y + 5 - Page.baseline(row)), text: text, size: 16, rot: rot,
+                             hand: editor.state == .on ? 1 : nil))
             self.window?.makeFirstResponder(self)
         }
     }
+
+    nonisolated(unsafe) static var lastEditorChoice = false
+
+    @objc func toggleRedRibbon(_ sender: Any?) { redRibbon.toggle() }
 
     @objc func whiteOutSelection(_ sender: Any?) {
         guard let sel = selection, let doc = document else { NSSound.beep(); return }
@@ -401,6 +433,7 @@ final class PageView: NSView, NSTextInputClient, NSMenuItemValidation {
         case #selector(useWhiteoutTool(_:)): item.state = tool == .whiteout ? .on : .off; return true
         case #selector(usePencilTool(_:)): item.state = tool == .pencil ? .on : .off; return true
         case #selector(useNoteTool(_:)): item.state = tool == .note ? .on : .off; return true
+        case #selector(toggleRedRibbon(_:)): item.state = redRibbon ? .on : .off; return true
         case #selector(whiteOutSelection(_:)): return selection != nil
         case #selector(brushLarger(_:)): return brushWidth < Self.brushWidths.last!
         case #selector(brushSmaller(_:)): return brushWidth > Self.brushWidths.first!
@@ -447,6 +480,14 @@ enum Prefs {
     static var showPageNotes: Bool {
         get { UserDefaults.standard.object(forKey: "showPageNotes") as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: "showPageNotes") }
+    }
+    static var sounds: Bool {
+        get { UserDefaults.standard.bool(forKey: "sounds") }
+        set { UserDefaults.standard.set(newValue, forKey: "sounds") }
+    }
+    static var detailedTally: Bool {
+        get { UserDefaults.standard.bool(forKey: "detailedTally") }
+        set { UserDefaults.standard.set(newValue, forKey: "detailedTally") }
     }
     static var paperTone: Bool {
         get { UserDefaults.standard.object(forKey: "paperTone") as? Bool ?? true }

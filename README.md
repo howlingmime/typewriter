@@ -30,6 +30,47 @@ A stream-of-consciousness typewriter for macOS. The carriage only goes forward.
 
 `advent/` holds twenty-four poems for 1 to 24 December. `md/` has the marked-up sources, `typescript/` and `pdf/` have the typed results, and `Advent.pdf` is the whole set with a contents sheet. `advent/build.sh` rebuilds everything. Frozen versions to compare against: `advent-v1/` has plain handwriting, `advent-v2/` has per-letter size, tilt and pressure plus scratch-outs, `advent-v3/` gives each poem its own hand, and in `advent-v4/` some whiteouts carry on into the next word. The live `advent/` reshapes every letter.
 
+## Options
+
+Everything here is off by default, so a typescript looks exactly as before unless you choose otherwise. Per-typescript settings are saved in the file:
+
+- **Typescript menu:**
+  - Machine: Clean, Worn, or Quirky (dropped "e", raised "t", heavy "o", light "a").
+  - Ribbon Wears Down, with Tools → Change Ribbon for a fresh one.
+  - Key Pressure Shows: quick keys print darker, hesitant keys print faint.
+  - Sheet Went in Crooked.
+  - Paper: Bond, Onionskin (the next sheet shows through), or Yellow Legal.
+  - Age: from New to Fifty Years in a Box, adding foxing, browned edges, a coffee ring, fold lines and a rusted paperclip.
+  - Corrections: Fluid, Tape, or Lift-off Ribbon (leaves ghosts of the lifted letters).
+  - Pen: Pencil, Fountain Pen, Ballpoint, or Felt Tip.
+  - Smudged Graphite.
+  - Pencilled Page Numbers.
+  - Retype as Next Draft: the clean copy typed fresh as draft N+1, in a new window.
+  - Type End Mark (-30-).
+- **Tools menu:**
+  - Red Ribbon (⌘R).
+  - Timed Sitting… (⌥⌘T): when the timer rings the sheet comes out of the machine.
+  - Pencil Note has a "Second editor" checkbox: blue pencil, in another hand.
+- **View menu:**
+  - Detailed Tally: counts struck words, whiteouts and notes.
+  - Typewriter Sounds: the margin bell and the carriage return.
+- **File menu:**
+  - New Letter (⇧⌘N).
+  - Save History as Text… keeps everything struck, whited out or typed over in [[brackets]].
+  - Save as Marked-up Markdown…: Import Markdown reads it back.
+  - Save Pages as PNG… writes each page at 300 dpi.
+  - Import Markdown can also add an editorial pass: typos caught, a word typed twice, a smudge retyped, underlines and queries.
+- **Save Typescript as PDF:**
+  - The second editor's marks can be shown or hidden.
+  - Carbon copy: blurred blue-grey type, with no whiteout and no pencil.
+  - As scanned: skew, speckle, colour bar and ruler.
+  - Archive stamp on the first page.
+  - Booklet: two pages to a sheet, ordered for folding.
+
+Markdown front matter can set the same options: `machine`, `ribbon: wear`, `pressure`, `crooked`, `paper`, `age`, `correction`, `pen`, `smudge`, `page-numbers` and `markup: auto`. In the body, `==red==` types on the red half of the ribbon, and `{{@note}}` is a note by the second editor.
+
+On the command line, `--import` and `--collect` also take `--carbon`, `--scan`, `--stamp`, `--booklet`, `--no-editor`, `--markup`, `--md out.md`, `--png dir` and `--history`.
+
 Build: `./build.sh` → `Typewriter.app`. `Typewriter.app/Contents/MacOS/Typewriter --sample out.pdf [--no-notes]` writes a demo PDF.
 
 Fonts: Courier Prime and Reenie Beanie (SIL OFL), bundled.

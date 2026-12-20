@@ -228,14 +228,17 @@ const wordCount = () => liveText(0, ms.impressions.length).split(/[ \n]+/).filte
 
 function serialize() {
   const o = { created: ms.created.toISOString().replace(/\.\d{3}Z$/, "Z"), draft: ms.draft,
-    impressions: ms.impressions.map(im => ({ c: im.c, x: !!im.x })),
+    impressions: ms.impressions.map(im => { const o = { c: im.c, x: !!im.x }; if (im.r) o.r = true; if (im.p != null) o.p = im.p; return o; }),
     moves: ms.moves.map(m => m.dest == null ? { start: m.start, end: m.end } : { start: m.start, end: m.end, dest: m.dest }),
-    overstrikes: ms.overstrikes.map(o => ({ a: o.a, c: o.c, col: o.col, dr: o.dr, x: !!o.x })),
-    notes: ms.notes.map(n => { const o = { a: n.a, dr: n.dr, dy: n.dy, right: n.right, rot: n.rot, size: n.size, text: n.text, x: n.x }; if (n.struck) o.struck = true; return o; }),
+    overstrikes: ms.overstrikes.map(o => { const v = { a: o.a, c: o.c, col: o.col, dr: o.dr, x: !!o.x }; if (o.r) v.r = true; return v; }),
+    notes: ms.notes.map(n => { const o = { a: n.a, dr: n.dr, dy: n.dy, right: n.right, rot: n.rot, size: n.size, text: n.text, x: n.x }; if (n.struck) o.struck = true; if (n.hand) o.hand = n.hand; return o; }),
     scribbles: ms.scribbles,
     title: ms.title,
     whiteouts: ms.whiteouts.map(w => w.stroke ? { n: w.n, o: w.o, s: w.s, stroke: w.stroke } : { end: w.end, n: w.n, o: w.o, s: w.s, start: w.start }) };
   if (ms.note) o.note = ms.note;
+  // how the typescript was made (machine, paper, pen…): kept as found, for the Mac app to draw
+  if (ms.options && Object.keys(ms.options).length) o.options = ms.options;
+  if (ms.ribbonChanges && ms.ribbonChanges.length) o.ribbonChanges = ms.ribbonChanges;
   return JSON.stringify(o, null, 2);
 }
 function deserialize(text) {
@@ -243,12 +246,14 @@ function deserialize(text) {
   if (!Array.isArray(o.impressions)) throw new Error("not a typescript");
   return { title: String(o.title || ""), draft: Math.max(1, o.draft | 0 || 1),
     created: o.created ? new Date(o.created) : new Date(), note: o.note || null,
-    impressions: o.impressions.map(im => ({ c: String(im.c), x: !!im.x })),
+    impressions: o.impressions.map(im => { const v = { c: String(im.c), x: !!im.x }; if (im.r) v.r = true; if (im.p != null) v.p = +im.p; return v; }),
     moves: (o.moves || []).map(m => ({ start: m.start | 0, end: m.end | 0, dest: m.dest == null ? null : m.dest | 0 })),
-    overstrikes: (o.overstrikes || []).map(v => ({ a: v.a | 0, dr: v.dr | 0, col: v.col | 0, c: String(v.c), x: !!v.x })),
+    overstrikes: (o.overstrikes || []).map(v => ({ a: v.a | 0, dr: v.dr | 0, col: v.col | 0, c: String(v.c), x: !!v.x, r: !!v.r })),
+    options: o.options && typeof o.options === "object" ? o.options : {},
+    ribbonChanges: Array.isArray(o.ribbonChanges) ? o.ribbonChanges.map(Number) : [],
     whiteouts: (o.whiteouts || []).map(w => ({ start: w.start ?? null, end: w.end ?? null, stroke: w.stroke ? readStroke(w.stroke) : null, n: w.n | 0, o: w.o | 0, s: w.s | 0 })),
     scribbles: (o.scribbles || []).map(readStroke),
-    notes: (o.notes || []).map(n => ({ a: n.a | 0, dr: n.dr | 0, x: +n.x || 0, dy: +n.dy || 0, text: String(n.text || ""), size: +n.size || 16, rot: +n.rot || 0, right: !!n.right, struck: !!n.struck })) };
+    notes: (o.notes || []).map(n => ({ a: n.a | 0, dr: n.dr | 0, x: +n.x || 0, dy: +n.dy || 0, text: String(n.text || ""), size: +n.size || 16, rot: +n.rot || 0, right: !!n.right, struck: !!n.struck, hand: n.hand | 0 })) };
 }
 function readStroke(v) {
   return { a: v.a | 0, dr: v.dr | 0, pts: (v.pts || []).map(Number), w: +v.w || 1 };
@@ -460,10 +465,11 @@ function pdfPen(doc) {
 const STAINS = [[0.92, 0.96, 0.42, 0.13], [0.06, 0.04, 0.32, 0.08]];
 
 /* ---------- the page ---------- */
-function strike(pen, ch, x, b, seed, darker) {
+function strike(pen, ch, x, b, seed, darker, red) {
   const g = darker ? 14 + noise(seed, 1) * 30 : 18 + noise(seed, 1) * 52;
   const a = 0.8 + noise(seed, 2) * 0.2;
-  const c = [g, Math.max(0, g - 2), Math.max(0, g - 4)].map(Math.round);
+  const c = red ? [173 + g * 0.3, 31 + g * 0.2, 26 + g * 0.2].map(Math.round)   // the red half of the ribbon
+                : [g, Math.max(0, g - 2), Math.max(0, g - 4)].map(Math.round);
   const px = x + (noise(seed, 3) - 0.5) * 0.45, py = b + (noise(seed, 4) - 0.5) * 0.8;
   pen.text(ch, px, py, TYPE, 12, c, a);
   if (noise(seed, 5) > 0.9) pen.text(ch, px + 0.35, py + 0.2, TYPE, 12, c, 0.35);
@@ -496,7 +502,7 @@ function drawPage(pen, p, L, o) {
       if (im.c === "\n" && !im.x) continue;
       if (s.col >= PAGE.cols + 6) continue;
       const x = X(s.col), b = BL(s.row);
-      if (im.c !== " ") strike(pen, im.c, x, b, i);
+      if (im.c !== " ") strike(pen, im.c, x, b, i, false, im.r);
       if (im.x) strike(pen, "x", x, b + 2.2, i + 7777777, true);
     }
     // keys struck with the carriage moved back over the page
@@ -504,7 +510,7 @@ function drawPage(pen, p, L, o) {
       const k = no++, ov = ms.overstrikes[k], s = L.position(ov);
       if (s.page !== p) continue;
       if (ov.x) strike(pen, "x", X(s.col), BL(s.row) + 2.2, 9000000 + k, true);
-      else strike(pen, ov.c, X(s.col), BL(s.row), 8000000 + k);
+      else strike(pen, ov.c, X(s.col), BL(s.row), 8000000 + k, false, ov.r);
     }
     while (ns < Math.min(sN, ms.scribbles.length)) {
       const st = L.points(ms.scribbles[ns++]);
@@ -519,8 +525,12 @@ function drawPage(pen, p, L, o) {
   // notes pencilled between the lines and in the margins
   ms.notes.forEach((n, k) => {
     const s = L.line(n.a, n.dr); if (s.page !== p) return;
+    // the second editor: blue pencil, another hand
+    const mood = MOOD, ink = INK_OVERRIDE;
+    if (n.hand === 1) { MOOD = moodFor((handSeed() ^ 0x2545F491) >>> 0 & 0x7fffffff); INK_OVERRIDE = [51, 92, 189]; }
     const h = noteLayout(pen, n, k * 97 + n.a);
     handDraw(pen, h, n.right ? n.x - h.width : n.x, BL(s.row) + n.dy, n.rot * Math.PI / 180);
+    MOOD = mood; INK_OVERRIDE = ink;
   });
   if (o.screen && o.pasteMark != null) {
     const s = L.boundary(o.pasteMark);
@@ -559,7 +569,7 @@ function moodFor(seed) {
     jitter: 0.6 + n(8) * 0.7, pressure: 0.55 + n(9) * 0.4, weight: n(10), tone: 0.26 + n(11) * 0.24,
     flare: (n(12) - 0.5) * 0.4, tall: 0.85 + n(13) * 0.3 };
 }
-let MOOD = moodFor(0);
+let MOOD = moodFor(0), INK_OVERRIDE = null;
 function noteLayout(pen, n, seed) {
   const h = handLayout(pen, n.text, n.size, seed);
   if (n.struck) h.scratches.push({ x0: 0, x1: h.width, seed: seed + 4001 });
@@ -612,7 +622,8 @@ function handDraw(pen, h, ox, oy, rot) {
   const c = Math.cos(rot), s = Math.sin(rot);
   const at = (x, y) => [ox + x * c - y * s, oy + x * s + y * c];
   for (const g of h.glyphs) {
-    const G = HAND_GLYPHS[g.ch], ink = 0.92 * g.alpha, t = MOOD.tone * 255, lead = [t, t * 0.99, Math.min(255, t * 1.04)].map(Math.round);
+    const G = HAND_GLYPHS[g.ch], ink = 0.92 * g.alpha, t = MOOD.tone * 255;
+    const lead = INK_OVERRIDE || [t, t * 0.99, Math.min(255, t * 1.04)].map(Math.round);
     if (!G || !pen.shape) {
       const [px, py] = at(g.x, g.dy);
       pen.text(g.ch, px, py, HAND, g.size, lead, ink, rot + g.rot);
